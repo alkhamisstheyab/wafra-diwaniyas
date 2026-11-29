@@ -1,0 +1,88 @@
+نتائج اختبارات المرحلة الثالثة – 2026-11-29
+الفرع: main @ f4bd4db
+ok 1 - visitor: page loads from the gateway, old stored PIN is wiped, no CSP violations
+ok 2 - admin login uses an HttpOnly cookie; no secret is readable by the page
+ok 3 - wrong PIN message, then per-connection wait after repeated failures
+ok 4 - admin: add through the form (double-click saves once), delete, restore
+ok 5 - session expiry and logout return the page to visitor mode
+ok 6 - changing the PIN from the security panel logs every device out
+ok 7 - visitor requests need consent; every card has a report link
+ok 8 - outage: first visit explains the problem; a returning visitor sees the last public copy
+ok 9 - regression: deep links, Arabic search, Kuwait time for a visitor abroad
+ok 10 - layout from 320 to 1920 pixels: no horizontal scrolling
+ok 11 - share pages and image proxy through the browser
+ok 12 - stage 2: share links use the record id; an old link still opens its card
+ok 13 - stage 2: admin edit reaches the right record even when the page is out of date
+ok 14 - stage 2: a save whose answer is lost is retried once and stored once
+ok 15 - stage 3: a returning visitor sees the saved copy at once, even when the server is slow
+ok 16 - stage 3: no request leaves the site on load (fonts and photos are served from it)
+ok 17 - stage 3: the page does not jump while data arrives (layout shift under 0.1)
+ok 18 - stage 3: the installed app opens without a connection
+ok 19 - stage 3: a new version reaches the phone on the first visit after it is published
+ok 20 - stage 3: admin requests are never stored by the service worker
+ok 21 - stage 3: the emergency switch removes the service worker and its files from every phone
+ok 22 - stage 3: app.js carries the version of its own content (npm run stamp was run)
+ok 23 - stage 3: robots.txt is a real robots file
+ok 24 - login sets a HttpOnly, Secure, SameSite=Strict host cookie; no token in the body
+ok 25 - wrong PIN gets 401 and no cookie; repeated failures from one address get 429
+ok 26 - a forged X-Forwarded-For does not change the rate-limit identity
+ok 27 - CSRF: writes without the custom header, from another origin, or cross-site are refused
+ok 28 - admin actions need the session cookie and work with it
+ok 29 - logout clears the cookie and the old session no longer works
+ok 30 - changing the PIN logs out every device
+ok 31 - public endpoint: filtered data, no row numbers, security headers, no caching of private data
+ok 32 - missing configuration gives an error reference, not internal details
+ok 33 - oversized request bodies are refused before reaching the server
+ok 34 - share page ignores injected ids and contains no script
+ok 35 - image proxy serves only photos of published records
+ok 36 - gateway secret is required for every gateway operation
+ok 37 - login with correct PIN issues a session; wrong PIN does not
+ok 38 - rate limit is per address: an attacker does not lock out the admin
+ok 39 - backoff starts after 5 failures and expires with time
+ok 40 - login counts attempts under the script lock (no concurrent bypass)
+ok 41 - sessions expire after 12 idle hours and after 7 days at most
+ok 42 - logout ends one session; changing the PIN ends all sessions
+ok 43 - admin operations require a valid session
+ok 44 - legacy PIN path works during transition and is closed by LEGACY_PIN=off
+ok 45 - the browser cannot choose sheet names or headers
+ok 46 - schema validation rejects invalid data with a clear field and reason
+ok 47 - Arabic digits and +965 numbers are accepted and stored as text
+ok 48 - spreadsheet formula injection is neutralised
+ok 49 - editing an old record keeps unchanged legacy values that would fail today
+ok 50 - update and delete refuse when the row changed (stale row number)
+ok 51 - delete moves the row to trash, restore puts the same row back, both are logged
+ok 52 - apology goes to the right diwan when names repeat
+ok 53 - a failed log write is kept for reconciliation and reported, not ignored
+ok 54 - internal errors return a reference, never details
+ok 55 - public data: approved columns only, no row numbers, no expired items, no admin sheets
+ok 56 - public data respects Kuwait time near midnight
+ok 57 - direct doGet returns filtered public data once the legacy path is closed
+ok 58 - uploads: only real images/videos, size limits, private until the record is saved
+ok 59 - image reading rejects wrong types and oversized images before calling Gemini
+ok 60 - Gemini failure is reported without breaking anything
+ok 61 - deleting a record makes its photo private unless another record uses it; restore shares it again
+ok 62 - dry run counts and changes nothing
+ok 63 - migration gives every record one unique id, changes no other cell, and is safe to run twice
+ok 64 - server old-link keys match app.js exactly, including Arabic digits and day-first dates
+ok 65 - every old share link still opens its record; duplicate names keep the old behaviour (first one)
+ok 66 - an old link keeps working after the name and date are corrected
+ok 67 - edits by id reach the right record after rows are deleted or the sheet is sorted
+ok 68 - older app versions still edit by row number, until ROWNUM_EDITS=off
+ok 69 - the same save sent twice (retry after a timeout) is stored once
+ok 70 - delete keeps the id in the trash and restore brings the record back with the same id
+ok 71 - rows added by hand without an id get one on the next admin load
+ok 72 - public data carries ids but no row numbers, and old links only for published records
+ok 73 - stage 1 code still works on a migrated sheet (rollback is safe)
+ok 74 - media backup copies each used file once and skips when Drive is nearly full
+ok 75 - weekly email sends the whole spreadsheet as Excel to BACKUP_EMAIL
+ok 76 - setupBackups schedules daily and Friday backups
+ok 77 - restore from a backup copy brings the data back as text and keeps a copy of the current state first
+ok 78 - a record added after the migration and shared by an older app version keeps its link when edited
+ok 79 - with KV a visitor is answered from the saved copy at once, and the copy refreshes in the background
+ok 80 - KV is written only when the data changes (the daily free allowance is never at risk)
+ok 81 - when Apps Script is down, the KV copy is served and marked as old
+ok 82 - without KV everything works as before (Apps Script on every visit)
+ok 83 - a save from the admin panel refreshes the public copy at once
+# tests 83
+# pass 83
+# fail 0
