@@ -817,8 +817,54 @@ const EXTRACT_PROMPT = `أنت تقرأ صورة إعلان من مدينة ال
  "crafts": ["المهن"], "areas": المناطق التي يخدمها,
  "fields": للأقسام restaurants وcafes وpharmacies وmosques وsalons وrentals وoffices فقط، كائن بهذه المفاتيح (ما يوجد منها فقط):
    name الاسم، type النوع، phone الهاتف، hours ساعات العمل، delivery التوصيل، address العنوان، map رابط الموقع، link حساب إنستغرام أو رابط، notes ملاحظات،
-   block رقم القطعة، imam الإمام، services ["الخدمات أو المرافق"]، rent الإيجار بالدينار، rooms عدد الغرف، baths عدد الحمامات، details وصف العقار، owner اسم المعلن، contact اسم المسؤول
+   block رقم القطعة، imam الإمام، services ["الخدمات أو المرافق"]، rent الإيجار بالدينار، rooms عدد الغرف، baths عدد الحمامات، details وصف العقار، owner اسم المعلن، contact اسم المسؤول,
+ "unclear": أسماء الحقول (من المفاتيح أعلاه) التي كتبتها لكنك لست متأكداً من قراءتها لأن النص غير واضح أو مقصوص أو مكتوب بخط اليد
 }`;
+
+// القالب الملزم لرد Gemini: لا يستطيع أن يعيد حقلاً غير معروف أو نوعاً غير متوقع
+const EX_STR = ['person', 'family', 'startDate', 'endDate', 'burialDate', 'burialTime', 'cemetery', 'venue', 'area', 'menTime', 'womenVenue', 'womenTime',
+  'reason', 'contact', 'mapUrl', 'notes', 'title', 'org', 'place', 'time', 'details', 'link', 'phone', 'name', 'owner', 'block', 'street', 'hours', 'areas'];
+const EX_BOOL = ['burialWaiting', 'menAtCemetery', 'permanent'];
+const EX_LIST = ['days', 'crafts'];
+const EX_FIELDS_STR = ['name', 'type', 'phone', 'hours', 'delivery', 'address', 'map', 'link', 'notes', 'block', 'imam', 'rent', 'rooms', 'baths', 'details', 'owner', 'contact'];
+const EX_SECTIONS = ['events', 'ads', 'diwaniyas', 'services', 'restaurants', 'cafes', 'pharmacies', 'mosques', 'salons', 'rentals', 'offices'];
+const EX_KINDS = ['condolence', 'wedding', 'dinner'];
+const EX_DATES = ['startDate', 'endDate', 'burialDate'];
+function extractSchema() {
+  const props = { section: { type: 'STRING', enum: EX_SECTIONS }, kind: { type: 'STRING', enum: EX_KINDS } };
+  EX_STR.forEach(k => { props[k] = { type: 'STRING' }; });
+  EX_BOOL.forEach(k => { props[k] = { type: 'BOOLEAN' }; });
+  EX_LIST.forEach(k => { props[k] = { type: 'ARRAY', items: { type: 'STRING' } }; });
+  const fp = { services: { type: 'ARRAY', items: { type: 'STRING' } } };
+  EX_FIELDS_STR.forEach(k => { fp[k] = { type: 'STRING' }; });
+  props.fields = { type: 'OBJECT', properties: fp };
+  props.unclear = { type: 'ARRAY', items: { type: 'STRING' } };
+  return { type: 'OBJECT', properties: props, required: ['section'] };
+}
+// يقبل من الرد ما يطابق القالب فقط، بأطوال معقولة؛ أي شيء آخر يُحذف ولا يصل إلى النموذج
+function cleanExtract(d) {
+  if (Array.isArray(d)) d = d[0];
+  if (d && d.data && !d.section) d = d.data;
+  if (!d || typeof d !== 'object') return null;
+  const str = (v, max) => (typeof v === 'string' || typeof v === 'number') ? String(v).trim().slice(0, max || 300) : '';
+  const out = {};
+  out.section = EX_SECTIONS.indexOf(d.section) >= 0 ? d.section : '';
+  out.kind = EX_KINDS.indexOf(d.kind) >= 0 ? d.kind : '';
+  EX_STR.forEach(k => { const v = str(d[k], k === 'details' || k === 'notes' ? 2000 : 300); if (v) out[k] = v; });
+  EX_DATES.forEach(k => { if (out[k] && !/^\d{4}-\d{2}-\d{2}$/.test(toLatin(out[k]))) delete out[k]; else if (out[k]) out[k] = toLatin(out[k]); });
+  EX_BOOL.forEach(k => { if (d[k] === true) out[k] = true; });
+  EX_LIST.forEach(k => { const a = Array.isArray(d[k]) ? d[k] : (typeof d[k] === 'string' && d[k] ? d[k].split(/[،,]/) : []); const c = a.map(x => str(x, 80)).filter(Boolean).slice(0, 20); if (c.length) out[k] = c; });
+  if (d.fields && typeof d.fields === 'object' && !Array.isArray(d.fields)) {
+    const f = {};
+    EX_FIELDS_STR.forEach(k => { const v = str(d.fields[k], k === 'details' || k === 'notes' ? 2000 : 300); if (v) f[k] = v; });
+    const sv = Array.isArray(d.fields.services) ? d.fields.services.map(x => str(x, 80)).filter(Boolean).slice(0, 20) : [];
+    if (sv.length) f.services = sv;
+    if (Object.keys(f).length) out.fields = f;
+  }
+  const known = EX_STR.concat(EX_BOOL, EX_LIST, EX_FIELDS_STR, ['kind']);
+  if (Array.isArray(d.unclear)) out.unclear = d.unclear.filter(k => known.indexOf(k) >= 0).slice(0, 20);
+  return out;
+}
 
 function extractImage(req) {
   const key = prop('GEMINI_KEY');
@@ -829,13 +875,19 @@ function extractImage(req) {
   const today = normDate(req.today) || today_();
   const body = {
     contents: [{ parts: [{ text: EXTRACT_PROMPT.replace('TODAY', today) }, { inline_data: { mime_type: type, data: req.data } }] }],
-    generationConfig: { responseMimeType: 'application/json', temperature: 0 }
+    generationConfig: { responseMimeType: 'application/json', responseSchema: extractSchema(), temperature: 0 }
   };
   const models = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.0-flash'];
   let last = 0;
   for (const m of models) {
-    const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent?key=' + key,
-      { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
+    const call = b => UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent?key=' + key,
+      { method: 'post', contentType: 'application/json', payload: JSON.stringify(b), muteHttpExceptions: true });
+    let r = call(body);
+    // a model that does not accept the schema: the same request without it (the answer is still cleaned below)
+    if (r.getResponseCode() === 400 && /schema/i.test(r.getContentText())) {
+      const plain = JSON.parse(JSON.stringify(body)); delete plain.generationConfig.responseSchema;
+      r = call(plain);
+    }
     const code = r.getResponseCode();
     if (code === 404 || code === 429 || code >= 500) { last = code; continue; }
     let j = {};
@@ -843,8 +895,11 @@ function extractImage(req) {
     if (code !== 200) return { ok: false, error: 'ai', detail: 'HTTP ' + code };
     const parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
     const text = parts.map(p => p.text || '').join('').replace(/^```(json)?|```$/g, '').trim();
-    try { return { ok: true, data: JSON.parse(text) }; }
-    catch (e) { return { ok: false, error: 'ai', detail: 'لم أفهم رد القراءة' }; }
+    let parsed;
+    try { parsed = JSON.parse(text); } catch (e) { return { ok: false, error: 'ai', detail: 'لم أفهم رد القراءة' }; }
+    const data = cleanExtract(parsed);
+    if (!data) return { ok: false, error: 'ai', detail: 'لم أفهم رد القراءة' };
+    return { ok: true, data: data };
   }
   return { ok: false, error: 'ai', detail: last === 404 ? 'لا يتوفر نموذج قراءة حالياً' : 'high demand, try again (' + last + ')' };
 }

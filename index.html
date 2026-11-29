@@ -18,7 +18,7 @@
 
 <link rel="preload" href="/fonts/plex-arabic-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/reem-kufi-700.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/app.css?v=837145cbf7">
+<link rel="stylesheet" href="/app.css?v=d4563aff32">
 </head>
 <body>
 
@@ -65,6 +65,8 @@
 <main>
   <div class="wrap">
     <div class="prayer" id="prayerBox"></div>
+    <div class="gsearch"><span class="gs-ico" aria-hidden="true">🔍</span><input id="gq" type="search" placeholder="ابحث في كل الأقسام: اسم، رقم، مكان، مهنة…" aria-label="ابحث في كل الأقسام" autocomplete="off"></div>
+    <section id="view-gsearch" hidden aria-live="polite"></section>
     <div class="greet-banner" id="greetBanner" hidden></div>
     <div id="statusNote" class="note" hidden></div>
     <div class="admin-bar" id="adminBar" hidden>وضع الإدارة: الحفظ مباشر في الجدول <span class="grow"></span><button class="btn sm" type="button" id="readImg">📷 قراءة إعلان من صورة</button><button class="btn sm" type="button" id="greetBtn">📨 رسائل المناسبات</button><button class="btn sm" type="button" id="trashBtn">🗑️ المحذوفات والسجل</button><button class="btn sm" type="button" id="secBtn" hidden>🔐 الأمان</button><button class="btn sm" type="button" id="adminOut">خروج</button>
@@ -421,16 +423,16 @@
 <script src="/js/02-share.js?v=a291fedba3"></script>
 <script src="/js/03-events.js?v=2db0b46eca"></script>
 <script src="/js/04-diwaniyas.js?v=30812e57d8"></script>
-<script src="/js/05-forms.js?v=6e8c627f7b"></script>
+<script src="/js/05-forms.js?v=30488490cd"></script>
 <script src="/js/06-admin.js?v=787d956403"></script>
 <script src="/js/07-directories.js?v=65f0b1044f"></script>
 <script src="/js/08-ads.js?v=c65de38e2d"></script>
 <script src="/js/09-services.js?v=583a68b109"></script>
-<script src="/js/10-read-image.js?v=1de4c73145"></script>
+<script src="/js/10-read-image.js?v=f3833e403e"></script>
 <script src="/js/11-greetings.js?v=edc555c0a6"></script>
 <script src="/js/12-apology.js?v=d3119a356d"></script>
 <script src="/js/13-paste.js?v=73a522b4d7"></script>
-<script src="/js/14-tabs.js?v=6d2833ed32"></script>
+<script src="/js/14-tabs.js?v=3206d39829"></script>
 <script src="/js/15-start.js?v=83f9c9685c"></script>
 <!-- /scripts -->
 </body>

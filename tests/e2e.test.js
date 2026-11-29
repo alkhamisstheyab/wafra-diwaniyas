@@ -51,7 +51,8 @@ async function loadMods() {
 function makeServer(opts = {}) {
   const G = loadGas({
     start: opts.start || Date.parse('2026-11-27T13:00:00Z'),
-    props: { GATEWAY_SECRET: GW, PIN },
+    fetch: opts.fetch,
+    props: Object.assign({ GATEWAY_SECRET: GW, PIN }, opts.props || {}),
     sheets: {
       'المناسبات': [EV_H, ['فرح', 'محمد سالم', 'آل سالم', '2026-11-29', '2026-11-29', 'صالة الوفرة', 'قطعة 3', 'بعد صلاة العشاء', '', '', '', '', '', '', '', ''],
         ['دعوة عشاء', 'أبو فهد', 'آل ناصر', '2026-11-27', '2026-11-27', 'ديوان', 'قطعة 6', 'بعد صلاة العشاء', '', '', '', '', '', '', '', ''],
@@ -510,5 +511,63 @@ test('stage 3: robots.txt is a real robots file', async () => {
   const text = await res.text();
   assert.match(text, /^User-agent: \*/m);
   assert.match(text, /^Disallow: \/api\//m);
+  await browser.close();
+});
+
+// ---------- stage 4: reading, search, image reading ----------
+test('stage 4: one search box finds results in every section and opens the right one', async () => {
+  const G = makeServer();
+  const { browser, page } = await newPage(G);
+  await open(page);
+  await page.fill('#gq', 'حداد');
+  await page.waitForTimeout(300);
+  const box = await page.innerText('#view-gsearch');
+  assert.match(box, /الخدمات \(1\)/);
+  assert.match(box, /أبو محمد/);
+  assert.equal(await page.isHidden('#view-events'), true, 'the section lists step aside while searching');
+  await page.click('#view-gsearch .gs-item');
+  await page.waitForTimeout(300);
+  assert.equal(await page.isVisible('#view-services'), true);
+  assert.equal(await page.inputValue('#sq'), 'حداد', 'the section opens with the same search');
+  // Arabic spelling variants match, as in the section search
+  await page.fill('#gq', 'احمد'); await page.waitForTimeout(300);
+  assert.match(await page.innerText('#view-gsearch'), /ديوان أحمد/);
+  await page.fill('#gq', 'zzzz'); await page.waitForTimeout(300);
+  assert.match(await page.innerText('#view-gsearch'), /لا توجد نتائج/);
+  await browser.close();
+});
+
+test('stage 4: readable text and comfortable buttons on a phone', async () => {
+  const G = makeServer();
+  const { browser, page } = await newPage(G);
+  await open(page);
+  for (const tab of ['events', 'diwaniyas', 'services', 'pharmacies']) {
+    await page.click('#tab-' + tab); await page.waitForTimeout(150);
+    const small = await page.evaluate(() => [...document.querySelectorAll('body *')].filter(e => e.offsetParent && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()))
+      .filter(e => !e.closest('.tab,.tabs')).map(e => [e.tagName + '.' + e.className, parseFloat(getComputedStyle(e).fontSize)]).filter(([, f]) => f < 15));
+    assert.deepEqual(small, [], tab + ': text below 15px');
+    const tiny = await page.evaluate(() => [...document.querySelectorAll('button.btn, a.btn')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect().height).filter(h => h < 40));
+    assert.deepEqual(tiny, [], tab + ': buttons below 40px');
+  }
+  await browser.close();
+});
+
+test('stage 4: reading an image fills the form and frames the fields the reader was unsure of', async () => {
+  const reply = { section: 'events', kind: 'wedding', person: 'سالم التجربة', family: 'آل تجربة', startDate: '2026-12-05', venue: 'صالة الوفرة', unclear: ['startDate', 'venue'] };
+  const G = makeServer({ props: { GEMINI_KEY: 'k' }, fetch: () => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }] }) }) });
+  const { browser, page } = await newPage(G);
+  page.setDefaultTimeout(15000);
+  await open(page);
+  await loginUI(page);
+  await page.waitForSelector('#adminBar:not([hidden])'); await page.waitForTimeout(1200);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await page.setInputFiles('#readImgFile', { name: 'invite.png', mimeType: 'image/png', buffer: png });
+  await page.waitForFunction(() => document.querySelector('#e-person') && document.querySelector('#e-person').value === 'سالم التجربة', null, { timeout: 15000 });
+  assert.equal(await page.inputValue('#e-start'), '2026-12-05');
+  assert.deepEqual(await page.$$eval('.unclear', els => els.map(e => e.id).sort()), ['e-start', 'e-venue']);
+  assert.match(await page.innerText('.unclear-note'), /التاريخ، المكان|المكان، التاريخ/);
+  assert.equal(await page.$eval('#e-person', e => e.classList.contains('unclear')), false);
+  await page.fill('#e-start', '2026-12-06');
+  assert.equal(await page.$eval('#e-start', e => e.classList.contains('unclear')), false, 'the frame goes once the field is checked');
   await browser.close();
 });

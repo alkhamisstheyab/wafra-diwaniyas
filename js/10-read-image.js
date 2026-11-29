@@ -4,7 +4,23 @@
 function attachFile(input,file){try{const dt=new DataTransfer();dt.items.add(file);input.files=dt.files}catch(e){}}
 const pickDay=t=>{t=normAr(String(t||""));return DAYS.findIndex(d=>t.includes(normAr(d).replace("ال","")))};
 $("#readImg").addEventListener("click",()=>{$("#readImgFile").value="";$("#readImgFile").click()});
-$("#readImgFile").addEventListener("change",async()=>{const f=$("#readImgFile").files[0];if(!f)return;const btn=$("#readImg");btn.disabled=true;
+/* fields the reader was not sure about: framed in the form and listed at its top, so they are checked before saving */
+const UNCLEAR_LBL={person:"الاسم",family:"العائلة",startDate:"التاريخ",endDate:"تاريخ النهاية",burialDate:"تاريخ الدفن",burialTime:"وقت الدفن",cemetery:"المقبرة",venue:"المكان",area:"العنوان",
+  menTime:"وقت الرجال",womenVenue:"مكان النساء",womenTime:"وقت النساء",reason:"سبب الدعوة",contact:"أرقام التواصل",phone:"الهاتف",title:"العنوان",org:"الجهة",place:"المكان",time:"الوقت",
+  details:"التفاصيل",name:"الاسم",owner:"صاحب الديوان",block:"القطعة",street:"الشارع",hours:"الوقت",days:"الأيام",crafts:"المهن",areas:"المناطق",notes:"الملاحظات",type:"النوع",
+  address:"العنوان",rent:"الإيجار",rooms:"الغرف",baths:"الحمامات",imam:"الإمام",delivery:"التوصيل",link:"الرابط",mapUrl:"رابط الموقع",map:"رابط الموقع",kind:"نوع المناسبة"};
+const UNCLEAR_IDS={events:{person:"#e-person",family:"#e-family",startDate:"#e-start",endDate:"#e-end",venue:"#e-venue",area:"#e-area",contact:"#e-contact",notes:"#e-notes",reason:"#e-reason",womenVenue:"#e-wvenue"},
+  ads:{title:"#a-title",org:"#a-org",place:"#a-place",time:"#a-time",details:"#a-details",phone:"#a-phone",startDate:"#a-start",endDate:"#a-end",link:"#a-link"},
+  diwaniyas:{name:"#d-name",owner:"#d-owner",block:"#d-block",street:"#d-street",phone:"#d-phone",notes:"#d-notes"}};
+function clearUnclear(){document.querySelectorAll(".unclear-note").forEach(n=>n.remove());document.querySelectorAll(".unclear").forEach(n=>n.classList.remove("unclear"))}
+function markUnclear(sec,keys){clearUnclear();keys=(Array.isArray(keys)?keys:[]).filter(k=>UNCLEAR_LBL[k]);if(!keys.length)return;
+  const ids=UNCLEAR_IDS[DIRS[sec]?"":sec||"events"]||{};
+  keys.forEach(k=>{const i=ids[k]&&$(ids[k]);if(i){i.classList.add("unclear");i.addEventListener("input",()=>i.classList.remove("unclear"),{once:true})}});
+  const form=[...document.querySelectorAll("#overlay form, #overlay .sheet form")].find(x=>!x.hidden&&x.offsetParent!==null);
+  const names=[...new Set(keys.map(k=>UNCLEAR_LBL[k]))].join("، ");
+  const note=el("p",{class:"note unclear-note",role:"status"},"⚠️ لم تُقرأ هذه بوضوح من الصورة، راجعها قبل الحفظ: "+names);
+  if(form)form.prepend(note);else setNote(note.textContent)}
+$("#readImgFile").addEventListener("change",async()=>{const f=$("#readImgFile").files[0];if(!f)return;clearUnclear();const btn=$("#readImg");btn.disabled=true;
   const t0=Date.now();const tick=()=>setNote("📷 جارٍ قراءة الصورة… "+Math.round((Date.now()-t0)/1000)+" ثانية. لا تغلق الصفحة، قد تستغرق القراءة حتى دقيقة.");tick();const ticker=setInterval(tick,1000);
   const withTimeout=(pr,ms)=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>{const e=new Error("timeout");e.code="timeout";rej(e)},ms))]);
   try{const data=await shrink(f,1280);
@@ -40,6 +56,7 @@ $("#readImgFile").addEventListener("change",async()=>{const f=$("#readImgFile").
       evPrefill={men:v("menTime"),women:v("womenTime")};
       if(evPrefill.men||evPrefill.women){$("#e-oldTimes").textContent="الوقت من الصورة: "+[evPrefill.men?"الرجال "+evPrefill.men:"",evPrefill.women?"النساء "+evPrefill.women:""].filter(Boolean).join(" · ")+". اختر وقتاً آخر إذا أردت تغييره.";$("#e-oldTimes").hidden=false}
       syncMenPlace();syncBurial();attachFile($("#e-file"),f)}
+    markUnclear(sec,d.unclear);
     toast("تمت تعبئة البيانات من الصورة. راجعها ثم اضغط حفظ")}
   catch(err){if(err&&err.code==="nokey")setNote("قراءة الصور تحتاج مفتاح Gemini في كود الجدول. أضفه بحسب الخطوات ثم حاول مرة أخرى.");
     else if(err&&err.code==="ai"&&/demand|overload|unavailable|try again|503|429|exhaust|rate/i.test(err.detail||""))setNote("خدمة القراءة من Google مزدحمة حالياً، وأعدت المحاولة 4 مرات. حاول مرة أخرى بعد دقائق، والمشكلة ليست في الصورة.");

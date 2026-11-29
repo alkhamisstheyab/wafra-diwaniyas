@@ -176,7 +176,7 @@ function loadGas(opts = {}) {
   // top-level function declarations become properties of the context; older code simply lacks the newer ones
   const api = {};
   ['doPost', 'doGet', 'validateRow', 'publicData', 'checkSession', 'migrateIds', 'migrateIdsDryRun', 'verifyIds', 'ensureIds', 'mediaBackup',
-    'weeklyEmailBackup', 'setupBackups', 'restoreFromBackup', 'dailyBackup', 'legacyKey', 'adminData'].forEach(n => { if (typeof ctx[n] === 'function') api[n] = ctx[n]; });
+    'weeklyEmailBackup', 'setupBackups', 'restoreFromBackup', 'dailyBackup', 'legacyKey', 'adminData', 'extractImage', 'cleanExtract', 'extractSchema'].forEach(n => { if (typeof ctx[n] === 'function') api[n] = ctx[n]; });
   // reuse another simulator's sheets (same objects), e.g. to run older code on data migrated by the new code
 
   const post = body => JSON.parse(api.doPost({ postData: { contents: JSON.stringify(body) } }).t);
