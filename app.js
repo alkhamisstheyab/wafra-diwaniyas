@@ -411,13 +411,13 @@ function dirText(key,x){const D=DIRS[key],L=[D.emoji+" "+D.heading(x)];
 function dirCard(key,x){const D=DIRS[key];const facts=el("dl",{class:"facts"});
   D.show.forEach(([k,l])=>{if(x[k])facts.append(el("dt",{text:l}),el("dd",{text:x[k]}))});
   const rented=key==="rentals"&&/أجير|مؤجر/.test(x.status||"");
-  const head=el("div",{class:"dhead"},D.logo&&x.photo?logoEl({logo:x.photo,name:D.heading(x)}):null,el("div",{style:"min-width:0"},el("h3",{text:D.heading(x)}),
-    el("div",{class:"row",style:"margin-top:4px"},D.filterK&&x[D.filterK]&&key!=="rentals"?el("span",{class:"chip now",text:x[D.filterK]}):null,D.badge&&D.badge(x)?el("span",{class:"chip now",text:D.badge(x)}):null,rented?el("span",{class:"chip soft",text:"تم التأجير"}):null,
+  const head=el("div",{class:"dhead"},D.logo&&x.photo?logoEl({logo:x.photo,name:D.heading(x)}):null,el("div",{class:"js-3922d3"},el("h3",{text:D.heading(x)}),
+    el("div",{class:"row js-96ad60"},D.filterK&&x[D.filterK]&&key!=="rentals"?el("span",{class:"chip now",text:x[D.filterK]}):null,D.badge&&D.badge(x)?el("span",{class:"chip now",text:D.badge(x)}):null,rented?el("span",{class:"chip soft",text:"تم التأجير"}):null,
       key==="rentals"&&x.posted?el("span",{class:"chip soft",text:ageText(x.posted)}):null)));
   return el("article",{class:"dcard",id:D.prefix+"-"+dirKey(key,x)},!D.logo?photoEl(x.photo,D.heading(x)):null,head,
     key==="rentals"&&x.rent?el("div",{class:"price",text:x.rent+" د.ك شهرياً"}):null,
     key==="rentals"&&x.details?el("div",{class:"ad-details",text:x.details}):null,facts,x.notes?el("div",{class:"ad-details",text:x.notes}):null,
-    x.phone?el("div",{class:"mono",style:"font-size:17px;font-weight:600",text:x.phone}):null,
+    x.phone?el("div",{class:"mono js-4df9fc",text:x.phone}):null,
     el("div",{class:"actions"},x.phone?el("a",{class:"btn sm primary",href:"tel:"+x.phone},"اتصال"):null,
       x.phone?el("a",{class:"btn sm",href:"https://wa.me/"+waNum(x.phone),target:"_blank",rel:"noopener"},"واتساب"):null,
       safeUrl(x.map)?el("a",{class:"btn sm",href:x.map,target:"_blank",rel:"noopener"},"الموقع"):null,
@@ -431,7 +431,7 @@ function renderPrayer(){const box=$("#prayerBox");if(!box)return;const t=todaySt
   const left=next?p[next[0]]-now:0;const leftTxt=next?(left>=60?Math.floor(left/60)+" س "+(left%60)+" د":left+" دقيقة"):"";
   box.replaceChildren(el("h3",{text:"🕌 مواقيت الصلاة في الوفرة"+(next?" · باقي "+leftTxt+" على "+next[1]:(()=>{const d=new Date(n.getTime()+864e5),iso=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()),l=ptOf(iso).fajr+1440-now;return " · باقي "+(l>=60?Math.floor(l/60)+" س "+(l%60)+" د":l+" دقيقة")+" على الفجر"})())}),
     el("div",{class:"ptimes"},...list.map(([k,l])=>el("div",{class:next&&next[0]===k?"next":""},el("b",{text:fmt(p[k])}),l))),
-    el("div",{class:"prow"},el("div",{class:"hijri",style:"font-size:11px",text:"مواقيت تقريبية لمدينة الوفرة، قد تختلف دقيقة أو دقيقتين عن تقويم الأوقاف."}),
+    el("div",{class:"prow"},el("div",{class:"hijri js-11a508",text:"مواقيت تقريبية لمدينة الوفرة، قد تختلف دقيقة أو دقيقتين عن تقويم الأوقاف."}),
       el("button",{type:"button",class:"btn sm",onclick:e=>sharePrayer(e.currentTarget)},next?"📤 مشاركة مواقيت اليوم":"📤 مشاركة مواقيت الغد")))}
 const PR_LIST=[["fajr","الفجر","🌅"],["sunrise","الشروق","☀️"],["dhuhr","الظهر","🕛"],["asr","العصر","🌤️"],["maghrib","المغرب","🌇"],["isha","العشاء","🌙"]];
 const prFmt=m=>{const h=Math.floor(m/60)%24,mm=m%60;return(h%12||12)+":"+pad(mm)};const prAmPm=m=>Math.floor(m/60)%24<12?"ص":"م";
@@ -472,7 +472,7 @@ function renderDir(key){const D=DIRS[key],out=$("#out-"+key);if(!out)return;out.
   if(!state.loaded.v){out.append(el("div",{class:"empty"},el("strong",{text:"جارٍ التحميل…"})));return}
   if(key==="mosques"&&admin.on){const have=new Set(all.map(x=>normAr(x.name||"")));const left=MOSQUE_SEED.filter(o=>!have.has(normAr(o.name))).length;
     if(left){const b=el("button",{type:"button",class:"btn primary"},"🕌 إضافة "+left+" مسجداً من خرائط Google دفعة واحدة");b.addEventListener("click",()=>importMosques(b));
-      out.append(el("div",{class:"note",style:"margin-bottom:10px"},"قائمة مساجد الوفرة السكنية جاهزة (الاسم والموقع). اضغط للإضافة، ثم عدّل أي مسجد لإكمال القطعة والإمام. ",b))}}
+      out.append(el("div",{class:"note js-761d3a"},"قائمة مساجد الوفرة السكنية جاهزة (الاسم والموقع). اضغط للإضافة، ثم عدّل أي مسجد لإكمال القطعة والإمام. ",b))}}
   const q=searchKey($("#q-"+key).value);const F=state["dirF_"+key];
   let list=all.filter(x=>(F==="all"||x[D.filterK]===F)&&(!q||searchKey(D.fields.map(f=>x[f.k]).join(" ")).includes(q)));
   list=D.newest?list.sort((a,b)=>(normDate(b.posted)||"").localeCompare(normDate(a.posted)||"")):list.sort((a,b)=>D.heading(a).localeCompare(D.heading(b),"ar"));
@@ -567,7 +567,7 @@ function videoEl(u){u=String(u||"").trim();if(!safeUrl(u))return null;let m;
   if((m=u.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|live\/))([\w-]{6,})/)))return frame("https://www.youtube-nocookie.com/embed/"+m[1],false);
   if(/drive\.google\.com/.test(u)&&(m=u.match(/(?:\/file\/d\/|[?&]id=)([\w-]{20,})/)))return frame("https://drive.google.com/file/d/"+m[1]+"/preview",false);
   if(/\.(mp4|webm|mov)(\?|$)/i.test(u))return el("div",{class:"vid"},el("video",{src:u,controls:"",preload:"metadata",playsinline:""}));
-  return el("a",{class:"btn sm primary",href:u,target:"_blank",rel:"noopener",style:"align-self:flex-start"},"▶️ شاهد الفيديو")}
+  return el("a",{class:"btn sm primary js-c9adc4",href:u,target:"_blank",rel:"noopener"},"▶️ شاهد الفيديو")}
 async function videoFrom(fileInput,urlValue){const f=fileInput&&fileInput.files&&fileInput.files[0];if(!f)return urlValue||"";
   if(f.type&&f.type!=="video/mp4"){throw new Error("vidtype")}
   if(f.size>25*1024*1024){const e=new Error("big");throw e}
@@ -671,8 +671,8 @@ function waNum(p){let d=String(p||"").replace(/\D/g,"");if(d.startsWith("00"))d=
 function svText(v){const L=["🛠️ "+v.crafts.join("، ")+": "+v.name,"📞 "+v.phone];if(v.areas)L.push("يخدم: "+v.areas);if(v.notes)L.push(v.notes);
   if(safeUrl(v.mapUrl))L.push("الموقع: "+v.mapUrl);L.push("","📲 دليل خدمات الوفرة:",SITE+"/#sv-"+svKey(v));return L.join("\n")}
 function svCard(v){return el("article",{class:"dcard",id:"sv-"+svKey(v)},
-    el("div",{class:"dhead"},v.photo?logoEl({logo:v.photo,name:v.name}):null,el("div",{style:"min-width:0"},el("h3",{text:v.name}),el("div",{class:"row",style:"margin-top:4px"},...v.crafts.map(c=>el("span",{class:"chip now",text:c}))))),
-    el("div",{class:"mono",style:"font-size:18px;font-weight:600",text:v.phone}),
+    el("div",{class:"dhead"},v.photo?logoEl({logo:v.photo,name:v.name}):null,el("div",{class:"js-3922d3"},el("h3",{text:v.name}),el("div",{class:"row js-96ad60"},...v.crafts.map(c=>el("span",{class:"chip now",text:c}))))),
+    el("div",{class:"mono js-b5d358",text:v.phone}),
     v.areas?el("div",{class:"hijri",text:"يخدم: "+v.areas}):null,v.notes?el("div",{class:"ad-details",text:v.notes}):null,
     el("div",{class:"actions"},el("a",{class:"btn sm primary",href:"tel:"+v.phone},"اتصال"),
       el("a",{class:"btn sm",href:"https://wa.me/"+waNum(v.phone),target:"_blank",rel:"noopener"},"واتساب"),
@@ -798,7 +798,7 @@ const isoOf=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
 function occList(){const now=kwNow();return OFFICIAL.map(o=>{const st=occStart(o,now);if(!st)return null;const end=new Date(st);end.setDate(end.getDate()+o.days-1);
   return{o,start:isoOf(st),end:isoOf(end),date:st,active:isoOf(st)<=todayStr()&&todayStr()<=isoOf(end)}}).filter(Boolean).sort((a,b)=>a.start.localeCompare(b.start))}
 function renderGreetBanner(){const box=$("#greetBanner");const a=occList().find(x=>x.active);if(!a){box.hidden=true;return}
-  box.replaceChildren(el("div",{style:"flex:1 1 200px;min-width:0"},el("b",{text:a.o.emoji+" "+a.o.banner}),el("div",{},el("span",{text:"بمناسبة "+a.o.name}))),
+  box.replaceChildren(el("div",{class:"js-b06769"},el("b",{text:a.o.emoji+" "+a.o.banner}),el("div",{},el("span",{text:"بمناسبة "+a.o.name}))),
     el("button",{class:"btn sm primary",type:"button",onclick:()=>shareText(a.o.msg(a.date)+SIGN,"","")},"مشاركة التهنئة"));box.hidden=false}
 $("#greetBtn").addEventListener("click",()=>{const list=$("#greetList");list.replaceChildren(...occList().map((x,i)=>{
     const h=hijriFmt?(()=>{try{return new Intl.DateTimeFormat("ar-SA-u-ca-islamic-umalqura-nu-latn",{day:"numeric",month:"long",year:"numeric"}).format(x.date)}catch(e){return""}})():"";
@@ -926,7 +926,7 @@ function useSv(rows){state.sv=(rows||[]).map(rowToSv).filter(v=>v.name&&v.phone)
 function useAds(rows){state.ads=(rows||[]).map(rowToAd).filter(a=>a.title&&a.startDate)}
 function adminChecks(){if(!admin.on||!state.badRows||!state.badRows.length)return;const n=$("#statusNote");
   n.replaceChildren("في ورقة المناسبات صفوف لا تظهر في التطبيق لأن الاسم أو التاريخ ناقص أو مكتوب بصيغة غير مفهومة. اضغط على الصف لإصلاحه:",
-    el("div",{class:"actions",style:"margin-top:8px"},...state.badRows.map(e=>{const what=!e.person?"الاسم ناقص":"التاريخ ناقص";
+    el("div",{class:"actions js-8a77e5"},...state.badRows.map(e=>{const what=!e.person?"الاسم ناقص":"التاريخ ناقص";
       return el("button",{class:"btn sm",type:"button",onclick:()=>{if(!e.startDate)e.startDate="";openEventForm(e)}},"الصف "+e._row+" · "+(e.person||e.raw[0]||"بدون اسم")+" · "+what)})));n.hidden=false}
 /* the sheet can be slow to wake up: give it a second try before using the backup copy */
 const slowNote=setTimeout(()=>{if(!state.loaded.e)toast("جارٍ تحميل البيانات…")},4000);

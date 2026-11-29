@@ -6,7 +6,7 @@ const SECURITY_HEADERS = {
   "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()",
   "strict-transport-security": "max-age=31536000",
   "x-frame-options": "SAMEORIGIN",
-  "content-security-policy": "default-src 'none'; img-src 'self' https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  "content-security-policy": "default-src 'none'; img-src 'self' https:; style-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 };
 
 function errorRef() {

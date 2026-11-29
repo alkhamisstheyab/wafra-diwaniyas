@@ -117,7 +117,7 @@ async function newPage(G, browserOpts = {}) {
     let file = url.pathname === '/' ? '/index.html' : url.pathname;
     const p = path.join(ROOT, path.normalize(file));
     if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) return route.fulfill({ status: 404, body: '' });
-    const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' }[path.extname(p)] || 'application/octet-stream';
+    const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.css': 'text/css; charset=utf-8', '.txt': 'text/plain; charset=utf-8' }[path.extname(p)] || 'application/octet-stream';
     return route.fulfill({ status: 200, headers: Object.assign({ 'content-type': type }, STATIC_HEADERS), body: fs.readFileSync(p) });
   });
   return { browser, ctx, page, log };
@@ -493,10 +493,13 @@ test('stage 3: the emergency switch removes the service worker and its files fro
   await browser.close();
 });
 
-test('stage 3: app.js carries the version of its own content (npm run stamp was run)', () => {
-  const { version } = require('../tools/stamp.js');
-  assert.ok(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').includes('<script src="/app.js?v=' + version + '"></script>'));
-  assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('const VERSION = "' + version + '";'));
+test('stage 3: app.js and app.css carry the version of their own content (npm run stamp was run)', () => {
+  const { version, versions } = require('../tools/stamp.js');
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(html.includes('<script src="/app.js?v=' + versions.js + '"></script>'));
+  assert.ok(html.includes('<link rel="stylesheet" href="/app.css?v=' + versions.css + '">'));
+  assert.ok(sw.includes('const VERSION = "' + version + '";'));
+  assert.ok(sw.includes('const ASSETS = { js: "' + versions.js + '", css: "' + versions.css + '" };'));
 });
 
 test('stage 3: robots.txt is a real robots file', async () => {

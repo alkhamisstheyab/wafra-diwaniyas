@@ -2,7 +2,7 @@
 // visit after they are published.
 //   - the page and app.js come from the network first; the saved copy is used only when the network fails or takes
 //     more than 3 seconds;
-//   - versioned files (app.js?v=…, fonts, icons) are kept and served from the phone;
+//   - versioned files (app.js?v=…, app.css?v=…, fonts, icons) are kept and served from the phone;
 //   - photos are kept (the last 120) for offline viewing;
 //   - nothing under /api/ is ever stored here (admin data and sessions never touch the phone's storage; the public
 //     copy for offline use is kept by app.js).
@@ -10,10 +10,11 @@
 // next visit, and the site works exactly as it did without it. Phones look again a week later; set KILL back to
 // false (with the fix) to turn the offline app on again.
 const KILL = false;
-const VERSION = "d73f2058cc";
+const ASSETS = { js: "e00fad9028", css: "837145cbf7" };
+const VERSION = "dac4beec46";
 const SHELL = "wafra-shell-" + VERSION;
 const IMAGES = "wafra-img-v1";
-const PRECACHE = ["/", "/app.js?v=" + VERSION, "/manifest.webmanifest", "/icon-192.png", "/icon-180.png", "/favicon.png",
+const PRECACHE = ["/", "/app.js?v=" + ASSETS.js, "/app.css?v=" + ASSETS.css, "/manifest.webmanifest", "/icon-192.png", "/icon-180.png", "/favicon.png",
   "/fonts/plex-arabic-400.woff2", "/fonts/plex-arabic-500.woff2", "/fonts/plex-arabic-600.woff2", "/fonts/reem-kufi-500.woff2", "/fonts/reem-kufi-700.woff2"];
 
 self.addEventListener("install", e => {
@@ -77,5 +78,5 @@ self.addEventListener("fetch", e => {
     return e.respondWith(networkFirst(req, "/"));
   }
   if (p === "/img") return e.respondWith(cacheFirst(req, IMAGES));
-  if ((p === "/app.js" && url.searchParams.get("v")) || p.startsWith("/fonts/") || /^\/(icon-\d+|favicon)\.png$/.test(p) || p === "/manifest.webmanifest") return e.respondWith(cacheFirst(req, SHELL));
+  if (((p === "/app.js" || p === "/app.css") && url.searchParams.get("v")) || p.startsWith("/fonts/") || /^\/(icon-\d+|favicon)\.png$/.test(p) || p === "/manifest.webmanifest") return e.respondWith(cacheFirst(req, SHELL));
 });

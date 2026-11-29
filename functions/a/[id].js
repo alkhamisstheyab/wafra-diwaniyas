@@ -31,7 +31,7 @@ export async function onRequestGet({ params, request, env, waitUntil }) {
 <meta property="og:image" content="${esc(image)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta http-equiv="refresh" content="0;url=${esc(target)}">
-</head><body style="font-family:system-ui;text-align:center;padding:40px">
+</head><body>
 <p><a href="${esc(target)}">فتح تطبيق دواوين الوفرة</a></p></body></html>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
 }
