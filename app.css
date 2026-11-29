@@ -178,11 +178,11 @@ html,body{overscroll-behavior-y:contain}
 @keyframes ptrspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.ptr.spin #ptrIcon{animation:none}}
 .prayer{border:1px solid var(--line);background:var(--surface);border-radius:var(--r);padding:10px 12px;margin:12px 0}
-.prayer h3{margin:0 0 8px;font-family:var(--f-display);font-weight:500;font-size:17px}
+.prayer h2{margin:0 0 8px;font-family:var(--f-display);font-weight:500;font-size:17px}
 .listshare{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap}.listshare .btn{flex:none}
 .prow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}.prow .btn{flex:none}
 .ptimes{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;text-align:center}
-@media (max-width:420px){.ptimes{gap:4px}.ptimes div{font-size:15px;padding:5px 0}.ptimes b{font-size:15px}.prayer h3{font-size:15px}}
+@media (max-width:420px){.ptimes{gap:4px}.ptimes div{font-size:15px;padding:5px 0}.ptimes b{font-size:15px}.prayer h2{font-size:15px}}
 .ptimes div{background:var(--sunk);border-radius:10px;padding:6px 2px;font-size:15px;color:var(--muted)}
 .ptimes b{display:block;font-size:16px;color:var(--ink);font-variant-numeric:tabular-nums}
 .ptimes .next{background:var(--accent-soft);color:var(--accent)}

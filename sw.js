@@ -10,8 +10,8 @@
 // next visit, and the site works exactly as it did without it. Phones look again a week later; set KILL back to
 // false (with the fix) to turn the offline app on again.
 const KILL = false;
-const ASSETS = ["/app.css?v=05645eeb45","/js/01-core.js?v=ffb8fae197","/js/02-share.js?v=a291fedba3","/js/03-events.js?v=2db0b46eca","/js/04-diwaniyas.js?v=30812e57d8","/js/05-forms.js?v=30488490cd","/js/06-admin.js?v=787d956403","/js/07-directories.js?v=65f0b1044f","/js/08-ads.js?v=c65de38e2d","/js/09-services.js?v=583a68b109","/js/10-read-image.js?v=f3833e403e","/js/11-greetings.js?v=edc555c0a6","/js/12-apology.js?v=d3119a356d","/js/13-paste.js?v=73a522b4d7","/js/14-tabs.js?v=3206d39829","/js/15-start.js?v=83f9c9685c"];
-const VERSION = "e4cfceb47a";
+const ASSETS = ["/app.css?v=4710123cad","/js/01-core.js?v=ffb8fae197","/js/02-share.js?v=a291fedba3","/js/03-events.js?v=2db0b46eca","/js/04-diwaniyas.js?v=30812e57d8","/js/05-forms.js?v=30488490cd","/js/06-admin.js?v=787d956403","/js/07-directories.js?v=7c993dba6c","/js/08-ads.js?v=c65de38e2d","/js/09-services.js?v=583a68b109","/js/10-read-image.js?v=f3833e403e","/js/11-greetings.js?v=edc555c0a6","/js/12-apology.js?v=d3119a356d","/js/13-paste.js?v=73a522b4d7","/js/14-tabs.js?v=3206d39829","/js/15-start.js?v=83f9c9685c"];
+const VERSION = "fe43069c2b";
 const SHELL = "wafra-shell-" + VERSION;
 const IMAGES = "wafra-img-v1";
 const PRECACHE = ["/"].concat(ASSETS, ["/manifest.webmanifest", "/icon-192.png", "/icon-180.png", "/favicon.png",

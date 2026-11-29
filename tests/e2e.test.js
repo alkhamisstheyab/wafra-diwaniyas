@@ -597,3 +597,18 @@ test('stage 5: text on ended occasions keeps at least 4.5:1 contrast, in light a
     await browser.close();
   }
 });
+
+test('stage 5: headings go down one level at a time (no jump from h1 to h3) in every tab', async () => {
+  const G = makeServer();
+  const { browser, page } = await newPage(G);
+  await open(page);
+  for (const tab of ['events', 'diwaniyas', 'ads', 'services', 'pharmacies']) {
+    if (!(await page.$('#tab-' + tab))) continue;
+    await page.click('#tab-' + tab); await page.waitForTimeout(150);
+    const jumps = await page.evaluate(() => { let last = 0; const out = [];
+      for (const h of document.querySelectorAll('h1,h2,h3,h4,h5,h6')) { if (!h.offsetParent) continue; const n = +h.tagName[1]; if (last && n > last + 1) out.push(h.tagName + ' «' + h.textContent.trim().slice(0, 25) + '» after H' + last); last = n; }
+      return out; });
+    assert.deepEqual(jumps, [], tab + ': heading level skipped');
+  }
+  await browser.close();
+});
