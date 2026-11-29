@@ -571,3 +571,29 @@ test('stage 4: reading an image fills the form and frames the fields the reader 
   assert.equal(await page.$eval('#e-start', e => e.classList.contains('unclear')), false, 'the frame goes once the field is checked');
   await browser.close();
 });
+
+test('stage 5: text on ended occasions keeps at least 4.5:1 contrast, in light and dark mode', async () => {
+  for (const colorScheme of ['light', 'dark']) {
+    const G = makeServer({ start: Date.parse('2026-12-02T13:00:00Z') }); // the wedding of the 29th has ended
+    const { browser, page } = await newPage(G, { colorScheme });
+    await open(page);
+    const found = await page.evaluate(() => {
+      const rgb = s => (s.match(/[\d.]+/g) || []).map(Number);
+      const lum = ([r, g, b]) => [r, g, b].map(v => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const bgOf = e => { for (; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c.length === 3 || c[3] > 0) return c.slice(0, 3); } return [255, 255, 255]; };
+      const cards = [...document.querySelectorAll('.card.past')];
+      const out = [];
+      for (const card of cards) for (const e of card.querySelectorAll('*')) {
+        if (!e.offsetParent || ![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+        let faded = false; for (let a = e; a; a = a.parentElement) if (parseFloat(getComputedStyle(a).opacity) < 1) faded = true;
+        const fg = lum(rgb(getComputedStyle(e).color).slice(0, 3)), bg = lum(bgOf(e));
+        const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+        if (faded || ratio < 4.5) out.push(e.tagName + '.' + e.className + ' «' + e.textContent.trim().slice(0, 20) + '» ' + ratio.toFixed(2) + (faded ? ' faded' : ''));
+      }
+      return { cards: cards.length, out };
+    });
+    assert.ok(found.cards >= 1, colorScheme + ': an ended occasion is on the page');
+    assert.deepEqual(found.out, [], colorScheme + ': low-contrast text on ended occasions');
+    await browser.close();
+  }
+});
