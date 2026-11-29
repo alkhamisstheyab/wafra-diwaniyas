@@ -1,0 +1,74 @@
+نتائج اختبارات المرحلة الثانية – 2026-11-29
+الفرع: main @ 5877494
+ok 1 - visitor: page loads from the gateway, old stored PIN is wiped, no CSP violations
+ok 2 - admin login uses an HttpOnly cookie; no secret is readable by the page
+ok 3 - wrong PIN message, then per-connection wait after repeated failures
+ok 4 - admin: add through the form (double-click saves once), delete, restore
+ok 5 - session expiry and logout return the page to visitor mode
+ok 6 - changing the PIN from the security panel logs every device out
+ok 7 - visitor requests need consent; every card has a report link
+ok 8 - outage: first visit explains the problem; a returning visitor sees the last public copy
+ok 9 - regression: deep links, Arabic search, Kuwait time for a visitor abroad
+ok 10 - layout from 320 to 1920 pixels: no horizontal scrolling
+ok 11 - share pages and image proxy through the browser
+ok 12 - stage 2: share links use the record id; an old link still opens its card
+ok 13 - stage 2: admin edit reaches the right record even when the page is out of date
+ok 14 - stage 2: a save whose answer is lost is retried once and stored once
+ok 15 - login sets a HttpOnly, Secure, SameSite=Strict host cookie; no token in the body
+ok 16 - wrong PIN gets 401 and no cookie; repeated failures from one address get 429
+ok 17 - a forged X-Forwarded-For does not change the rate-limit identity
+ok 18 - CSRF: writes without the custom header, from another origin, or cross-site are refused
+ok 19 - admin actions need the session cookie and work with it
+ok 20 - logout clears the cookie and the old session no longer works
+ok 21 - changing the PIN logs out every device
+ok 22 - public endpoint: filtered data, no row numbers, security headers, no caching of private data
+ok 23 - missing configuration gives an error reference, not internal details
+ok 24 - oversized request bodies are refused before reaching the server
+ok 25 - share page ignores injected ids and contains no script
+ok 26 - image proxy serves only photos of published records
+ok 27 - gateway secret is required for every gateway operation
+ok 28 - login with correct PIN issues a session; wrong PIN does not
+ok 29 - rate limit is per address: an attacker does not lock out the admin
+ok 30 - backoff starts after 5 failures and expires with time
+ok 31 - login counts attempts under the script lock (no concurrent bypass)
+ok 32 - sessions expire after 12 idle hours and after 7 days at most
+ok 33 - logout ends one session; changing the PIN ends all sessions
+ok 34 - admin operations require a valid session
+ok 35 - legacy PIN path works during transition and is closed by LEGACY_PIN=off
+ok 36 - the browser cannot choose sheet names or headers
+ok 37 - schema validation rejects invalid data with a clear field and reason
+ok 38 - Arabic digits and +965 numbers are accepted and stored as text
+ok 39 - spreadsheet formula injection is neutralised
+ok 40 - editing an old record keeps unchanged legacy values that would fail today
+ok 41 - update and delete refuse when the row changed (stale row number)
+ok 42 - delete moves the row to trash, restore puts the same row back, both are logged
+ok 43 - apology goes to the right diwan when names repeat
+ok 44 - a failed log write is kept for reconciliation and reported, not ignored
+ok 45 - internal errors return a reference, never details
+ok 46 - public data: approved columns only, no row numbers, no expired items, no admin sheets
+ok 47 - public data respects Kuwait time near midnight
+ok 48 - direct doGet returns filtered public data once the legacy path is closed
+ok 49 - uploads: only real images/videos, size limits, private until the record is saved
+ok 50 - image reading rejects wrong types and oversized images before calling Gemini
+ok 51 - Gemini failure is reported without breaking anything
+ok 52 - deleting a record makes its photo private unless another record uses it; restore shares it again
+ok 53 - dry run counts and changes nothing
+ok 54 - migration gives every record one unique id, changes no other cell, and is safe to run twice
+ok 55 - server old-link keys match app.js exactly, including Arabic digits and day-first dates
+ok 56 - every old share link still opens its record; duplicate names keep the old behaviour (first one)
+ok 57 - an old link keeps working after the name and date are corrected
+ok 58 - edits by id reach the right record after rows are deleted or the sheet is sorted
+ok 59 - older app versions still edit by row number, until ROWNUM_EDITS=off
+ok 60 - the same save sent twice (retry after a timeout) is stored once
+ok 61 - delete keeps the id in the trash and restore brings the record back with the same id
+ok 62 - rows added by hand without an id get one on the next admin load
+ok 63 - public data carries ids but no row numbers, and old links only for published records
+ok 64 - stage 1 code still works on a migrated sheet (rollback is safe)
+ok 65 - media backup copies each used file once and skips when Drive is nearly full
+ok 66 - weekly email sends the whole spreadsheet as Excel to BACKUP_EMAIL
+ok 67 - setupBackups schedules daily and Friday backups
+ok 68 - restore from a backup copy brings the data back as text and keeps a copy of the current state first
+ok 69 - a record added after the migration and shared by an older app version keeps its link when edited
+# tests 69
+# pass 69
+# fail 0
