@@ -87,10 +87,10 @@ function parseDays(t){t=normAr(t);if(/يومي|كل الايام|طوال الا
 /* stable short key per event, shared with functions/e/[id].js */
 function evKey(start,person){const t=String(start||"")+"|"+String(person||"").trim();let h=2166136261;for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return h.toString(36)}
 const SITE="https://wafra-diwaniyas.pages.dev";
-const evLink=ev=>SITE+"/e/"+evKey(ev.startDate,ev.person);
+const evLink=ev=>SITE+"/e/"+(ev._id||evKey(ev.startDate,ev.person));
 function driveId(u){const m=String(u||"").match(/(?:\/file\/d\/|[?&]id=)([\w-]{20,})/);return m?m[1]:null}
 const dwKey=d=>evKey("dw",d.name);
-const dwLink=d=>SITE+"/d/"+dwKey(d);
+const dwLink=d=>SITE+"/d/"+(d._id||dwKey(d));
 function diwInvite(d){const L=["☕ حياكم ب"+d.name];
   if(d.owner)L.push("صاحب الديوان: "+d.owner);
   const addr=[d.block?"قطعة "+d.block:"",d.street].filter(Boolean).join(" · ");L.push("المكان: مدينة الوفرة السكنية"+(addr?" · "+addr:""));
@@ -165,7 +165,7 @@ function eventCard(ev){const st=status(ev);const d=parse(ev.startDate);const isC
     el("button",{class:"btn sm",type:"button",onclick:e=>pick(e.currentTarget,"share")},"مشاركة واتساب"),
     safeUrl(ev.mapUrl)?el("a",{class:"btn sm",href:ev.mapUrl,target:"_blank",rel:"noopener"},"الموقع"):null,
     admin.on&&ev._row?el("button",{class:"btn sm ghost",onclick:()=>openEventForm(ev)},"تعديل"):null);
-  return el("article",{class:"card "+(isC?"k-condolence":isD?"k-dinner":"k-wedding")+(st==="past"?" past":""),id:"ev-"+evKey(ev.startDate,ev.person)},
+  return el("article",{class:"card "+(isC?"k-condolence":isD?"k-dinner":"k-wedding")+(st==="past"?" past":""),id:"ev-"+(ev._id||evKey(ev.startDate,ev.person)),"data-k":"ev-"+evKey(ev.startDate,ev.person)},
     photoEl(ev.photo,ev.person),
     el("div",{class:"datebox"},el("b",{text:String(d.getDate())}),el("span",{text:fmtMonth.format(d)})),
     el("div",{class:"body"},chips,el("h3",{text:(isC?"عزاء المرحوم/ة ":isD?"دعوة "+itypeOf(ev)+": ":"زواج ")+ev.person}),isC?el("div",{class:"verse",text:"إنا لله وإنا إليه راجعون"}):null,isD&&ev.reason?el("div",{class:"reason",text:"بمناسبة "+ev.reason}):null,
@@ -200,7 +200,7 @@ function diwCard(d){const today=kwNow().getDay();
       d.offDates.length>1?el("span",{text:"وأيضاً: "+d.offDates.slice(1,4).map(x=>fmtLong.format(parse(x))).join("، ")}):null,
       d.reason?el("span",{text:d.reason}):null)}
   const addr=[d.block?"قطعة "+d.block:"",d.street].filter(Boolean).join(" · ");
-  return el("article",{class:"dcard"+(offToday(d)?" closed":""),id:"dw-"+dwKey(d)},photoEl(d.photo,d.name),el("div",{class:"dhead"},logoEl(d),el("h3",{text:d.name})),
+  return el("article",{class:"dcard"+(offToday(d)?" closed":""),id:"dw-"+(d._id||dwKey(d)),"data-k":"dw-"+dwKey(d)},photoEl(d.photo,d.name),el("div",{class:"dhead"},logoEl(d),el("h3",{text:d.name})),
     d.owner||addr?el("div",{class:"hijri",text:[d.owner,addr].filter(Boolean).join(" — ")}):null,ap,days,
     d.hours?el("div",{text:"الاستقبال: "+d.hours}):null,d.notes?el("div",{class:"hijri",text:d.notes}):null,
     el("div",{class:"actions"},d.phone?el("button",{class:"btn sm",onclick:e=>copy(d.phone,e.currentTarget)},el("span",{class:"mono",text:d.phone})," · نسخ"):null,
@@ -267,7 +267,7 @@ $("#addEvent").addEventListener("click",()=>openEventForm(null));
 $("#e-del").addEventListener("click",()=>{$("#e-delConfirm").hidden=false});
 $("#e-delNo").addEventListener("click",()=>{$("#e-delConfirm").hidden=true});
 $("#e-delYes").addEventListener("click",async()=>{const rec=evEditing;if(!rec)return;const b=$("#e-delYes");b.disabled=true;
-  try{await api({action:"delete",sheet:"events",rowNum:rec._row,expect:rec.raw[1]});const k=state.events.indexOf(rec);if(k>=0)state.events.splice(k,1);
+  try{await api({action:"delete",sheet:"events",id:rec._id,rowNum:rec._row,expect:rec.raw[1]});const k=state.events.indexOf(rec);if(k>=0)state.events.splice(k,1);
     state.events.forEach(x=>{if(x._row>rec._row)x._row--});evEditing=null;closeSheet();renderEvents();toast("تم الحذف")}
   catch(err){if(!changedErr(err))adminFail(err)}finally{b.disabled=false}});
 let diwPrefillHours="";
@@ -286,10 +286,15 @@ try{localStorage.removeItem("wafra-admin-pin")}catch(e){}
 const apiReady=()=>true;
 /* every admin action goes through the site's own gateway; the session cookie is HttpOnly and never visible here */
 async function post(path,body){return fetch(path,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Wafra":"1"},body:JSON.stringify(body||{})})}
-async function api(body){const r=await post("/api/admin",body);
+/* every save carries an operation number; a retry after a timeout reuses it, so the server never saves twice */
+const WRITES=new Set(["append","update","delete","restore","apology"]);
+const opId=()=>{try{return crypto.randomUUID()}catch(e){return Date.now().toString(36)+Math.random().toString(36).slice(2,12)}};
+async function api(body){if(WRITES.has(body.action)&&!body.opId)body.opId=opId();
+  let r;for(let i=0;;i++){try{r=await post("/api/admin",body);if(WRITES.has(body.action)&&[502,503,504].includes(r.status)&&i<2){await new Promise(z=>setTimeout(z,2000));continue}break}
+    catch(e){if(WRITES.has(body.action)&&i<2){await new Promise(z=>setTimeout(z,2000));continue}throw e}}
   const t=await r.text();let j;try{j=JSON.parse(t)}catch(x){const m=t.replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim();const err=new Error("server");err.detail=(m.match(/(Exception|Error|خطأ)[^.]{0,140}/)||[m.slice(0,140)])[0];throw err}
   if(!j.ok){const err=new Error(j.error||"fail");err.code=j.error;if(j.detail)err.detail=j.detail;if(j.field)err.field=j.field;if(j.reason)err.reason=j.reason;if(j.ref)err.ref=j.ref;throw err}
-  if(j.logWarning)toast("تم الحفظ، لكن تعذّر تسجيل العملية في السجل الآن وسيُسجَّل لاحقاً");return j}
+  if(j.logWarning)toast("تم الحفظ، لكن تعذّر تسجيل العملية في السجل الآن وسيُسجَّل لاحقاً");else if(j.replayed)toast("كان قد حُفظ من المحاولة السابقة، ولم يتكرر");return j}
 function applyAdmin(){const on=!!admin.on;$("#secBtn").hidden=!on;if(on)loadStats();else $("#adminStats").hidden=true;document.querySelectorAll(".admin-only").forEach(x=>x.hidden=!on);$("#adminBar").hidden=!on;$("#adminIn").hidden=on;
   $("#addEvent").textContent=on?"+ إضافة مناسبة":"أرسل مناسبة";$("#addDiw").textContent=on?"+ إضافة ديوان":"أرسل ديوانك";$("#addAd").textContent=on?"+ إضافة إعلان":"أرسل إعلان";$("#addSv").textContent=on?"+ إضافة خدمة":"أضف خدمتك";Object.entries(DIRS).forEach(([k,D])=>{$("#add-"+k).textContent=on?"+ إضافة "+D.one:D.add});$("#s-save").textContent=on?"حفظ مباشرة":"متابعة للإرسال";$("#a-save").textContent=on?"حفظ مباشرة":"متابعة للإرسال";
   $("#e-save").textContent=on?"حفظ مباشرة":"متابعة للإرسال";$("#d-save").textContent=on?"حفظ مباشرة":"متابعة للإرسال";
@@ -392,7 +397,7 @@ const DIRS={
 Object.entries(DIRS).forEach(([key,D])=>{D.key=key;state["dir_"+key]=[];state["dirF_"+key]="all"});
 const dirMeta=key=>({title:DIRS[key].title,headers:DIRS[key].fields.map(f=>f.l),keyCol:1});
 const dirKey=(key,x)=>evKey(DIRS[key].prefix+(x.phone||""),DIRS[key].heading(x));
-function rowToDir(key,r){const D=DIRS[key],x={_row:r._row,raw:D.fields.map((_,i)=>r[i]||"")};D.fields.forEach((f,i)=>{x[f.k]=String(r[i]||"").trim()});
+function rowToDir(key,r){const D=DIRS[key],x={_row:r._row,_id:r._id,raw:D.fields.map((_,i)=>r[i]||"")};D.fields.forEach((f,i)=>{x[f.k]=String(r[i]||"").trim()});
   x.phone=toLatin(x.phone).replace(/[^\d+]/g,"");x.list=D.fields.find(f=>f.t==="multi")?splitCrafts(x[D.fields.find(f=>f.t==="multi").k]):[];return x}
 const dirVisible=(key,x)=>!(key==="rentals"&&/أجير|مؤجر/.test(x.status||"")&&!admin.on);
 function dirText(key,x){const D=DIRS[key],L=[D.emoji+" "+D.heading(x)];
@@ -475,7 +480,7 @@ function renderDir(key){const D=DIRS[key],out=$("#out-"+key);if(!out)return;out.
 const MOSQUE_SEED=[{"name": "مسجد أبي هريرة", "map": "https://www.google.com/maps/search/?api=1&query=28.608549,48.0146977&query_place_id=ChIJP92l7Btezj8RUB40Vybsf-E", "services": "مواقف واسعة"}, {"name": "مسجد أبو دجانة الأنصاري", "block": "6", "map": "https://www.google.com/maps/search/?api=1&query=28.6002441,48.0279833&query_place_id=ChIJPyGgufxhzj8RAIZQ9zMN0l0", "notes": "تصميم دائري مميز، ومبنى خارجي للوضوء ودورات المياه."}, {"name": "مسجد أحمد سعود الخالد", "map": "https://www.google.com/maps/search/?api=1&query=28.6111162,48.0092786&query_place_id=ChIJ9QK8kQ9ezj8R2IfJ0qNWjJM"}, {"name": "مسجد نورة هادي العجمي", "map": "https://www.google.com/maps/search/?api=1&query=28.6135259,48.0143032&query_place_id=ChIJ2ejy7BBezj8RhglF6wbOfmM", "phone": "94479627"}, {"name": "مسجد التوحيد", "map": "https://www.google.com/maps/search/?api=1&query=28.5954409,48.0084292&query_place_id=ChIJFU3pDgBhzj8Ra6qdFcqRxkk"}, {"name": "مسجد توسعة الوفرة الجديدة (الإمام صالح بن كيسان المدني)", "block": "7", "map": "https://www.google.com/maps/search/?api=1&query=28.5961709,48.0149709&query_place_id=ChIJwW0ZVUthzj8R_AHi1DRA-xc"}, {"name": "مسجد قطعة 7 (قرب فرع الجمعية)", "block": "7", "map": "https://www.google.com/maps/search/?api=1&query=28.5939077,48.0202&query_place_id=ChIJUbVTb71gzj8RCudxFEY_NS0", "phone": "50726222", "notes": "تذكر التقييمات أنه للمرحوم راجس عبيد الدوسري."}, {"name": "مسجد قطعة 5", "block": "5", "map": "https://www.google.com/maps/search/?api=1&query=28.6164433,48.0285556&query_place_id=ChIJpZkfPgBfzj8RcXWxAKA1ju0"}, {"name": "مسجد قطعة 4", "block": "4", "map": "https://www.google.com/maps/search/?api=1&query=28.6030516,48.0096012&query_place_id=ChIJC2Ez5wJezj8RtmY4REznuZM"}, {"name": "مسجد قطعة 4 (شارع 401)", "block": "4", "address": "شارع 401", "map": "https://www.google.com/maps/search/?api=1&query=28.6018902,48.0120131&query_place_id=ChIJ97DfBABfzj8RLwC4tI5Mibo"}, {"name": "مسجد صناعية الوفرة السكنية", "address": "المنطقة الصناعية", "map": "https://www.google.com/maps/search/?api=1&query=28.6031565,48.0392267&query_place_id=ChIJAY5fK8Rhzj8RwMWPE1WWYXQ"}];
 async function importMosques(btn){const have=new Set(state.dir_mosques.map(x=>normAr(x.name||"")));const todo=MOSQUE_SEED.filter(o=>!have.has(normAr(o.name)));
   btn.disabled=true;let n=0;for(const o of todo){btn.textContent="جارٍ الإضافة… "+(n+1)+" من "+todo.length;const row=DIRS.mosques.fields.map(f=>o[f.k]||"");
-    try{const j=await api({action:"append",sheet:"mosques",row,...dirMeta("mosques")});const rr=row.slice();rr._row=j.row;state.dir_mosques.push(rowToDir("mosques",rr));n++}catch(e){toast("توقفت الإضافة: "+(e.detail||e.message));break}}
+    try{const j=await api({action:"append",sheet:"mosques",row,...dirMeta("mosques")});const rr=row.slice();rr._row=j.row;rr._id=j.id||"";state.dir_mosques.push(rowToDir("mosques",rr));n++}catch(e){toast("توقفت الإضافة: "+(e.detail||e.message));break}}
   renderDir("mosques");if(n)toast("أُضيف "+n+" مسجداً، راجعها وأكمل الناقص")}
 /* form */
 let dirEditing=null,dirCur=null;
@@ -521,9 +526,9 @@ $("#gForm").addEventListener("submit",async e=>{e.preventDefault();const key=dir
   const pi=D.fields.findIndex(f=>f.k==="phone");if(pi>=0&&row[pi]&&!dupGate(key,row[pi],dirEditing||(moveFrom&&moveFrom.rec),$("#g-dup")))return; /* the card being moved is not a duplicate */
   const phIdx=D.fields.findIndex(f=>f.t==="photo");
   if(admin.on){const b=$("#g-save");b.disabled=true;try{row[phIdx]=await photoFrom($("#gfile"),row[phIdx]);
-      if(dirEditing){const rec=dirEditing;await api({action:"update",sheet:key,rowNum:rec._row,expect:rec.raw[0],row,...dirMeta(key)});const rr=row.slice();rr._row=rec._row;const L=state["dir_"+key];L[L.indexOf(rec)]=rowToDir(key,rr);dirEditing=null;closeSheet();renderDir(key);toast("تم حفظ التعديل")}
-      else{const res=await api({action:"append",sheet:key,row,...dirMeta(key)});const rr=row.slice();rr._row=res.row;state["dir_"+key].push(rowToDir(key,rr));closeSheet();
-        if(moveFrom){const m=moveFrom;moveFrom=null;try{await api({action:"delete",sheet:m.sheet,rowNum:m.rec._row,expect:m.rec.raw[0],...meta(m.sheet)});const L=listOf(m.sheet);L.splice(L.indexOf(m.rec),1);L.forEach(x=>{if(x._row>m.rec._row)x._row--});renderAll();toast("تم النقل إلى "+D.title)}
+      if(dirEditing){const rec=dirEditing;await api({action:"update",sheet:key,id:rec._id,rowNum:rec._row,expect:rec.raw[0],row,...dirMeta(key)});const rr=row.slice();rr._row=rec._row;rr._id=rec._id;const L=state["dir_"+key];L[L.indexOf(rec)]=rowToDir(key,rr);dirEditing=null;closeSheet();renderDir(key);toast("تم حفظ التعديل")}
+      else{const res=await api({action:"append",sheet:key,row,...dirMeta(key)});const rr=row.slice();rr._row=res.row;rr._id=res.id||"";state["dir_"+key].push(rowToDir(key,rr));closeSheet();
+        if(moveFrom){const m=moveFrom;moveFrom=null;try{await api({action:"delete",sheet:m.sheet,id:m.rec._id,rowNum:m.rec._row,expect:m.rec.raw[0],...meta(m.sheet)});const L=listOf(m.sheet);L.splice(L.indexOf(m.rec),1);L.forEach(x=>{if(x._row>m.rec._row)x._row--});renderAll();toast("تم النقل إلى "+D.title)}
           catch(err){renderAll();setNote("حُفظ في قسم "+D.title+"، لكن تعذّر حذفه من مكانه السابق. احذفه من هناك بزر «تعديل» ثم «حذف».")}}
         else{renderDir(key);toast("تم الحفظ")}}}
     catch(err){if(!changedErr(err))adminFail(err)}finally{b.disabled=false}return}
@@ -531,21 +536,21 @@ $("#gForm").addEventListener("submit",async e=>{e.preventDefault();const key=dir
 $("#g-del").addEventListener("click",()=>{$("#g-delConfirm").hidden=false});
 $("#g-delNo").addEventListener("click",()=>{$("#g-delConfirm").hidden=true});
 $("#g-delYes").addEventListener("click",async()=>{const rec=dirEditing,key=dirCur;if(!rec)return;const b=$("#g-delYes");b.disabled=true;
-  try{await api({action:"delete",sheet:key,rowNum:rec._row,expect:rec.raw[0],...dirMeta(key)});const L=state["dir_"+key];L.splice(L.indexOf(rec),1);L.forEach(x=>{if(x._row>rec._row)x._row--});dirEditing=null;closeSheet();renderDir(key);toast("تم الحذف")}
+  try{await api({action:"delete",sheet:key,id:rec._id,rowNum:rec._row,expect:rec.raw[0],...dirMeta(key)});const L=state["dir_"+key];L.splice(L.indexOf(rec),1);L.forEach(x=>{if(x._row>rec._row)x._row--});dirEditing=null;closeSheet();renderDir(key);toast("تم الحذف")}
   catch(err){if(!changedErr(err))adminFail(err)}finally{b.disabled=false}});
 Object.keys(DIRS).forEach(key=>{$("#add-"+key).addEventListener("click",()=>openDirForm(key,null));$("#q-"+key).addEventListener("input",()=>renderDir(key))});
 document.querySelectorAll("#reSeg button").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll("#reSeg button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));$("#re-rentals").hidden=b.dataset.re!=="rentals";$("#re-offices").hidden=b.dataset.re!=="offices"}));
-async function saveRow(sheet,row){const res=await api({action:"append",sheet,row,...meta(sheet)});const rr=row.slice();rr._row=res.row;
+async function saveRow(sheet,row){const res=await api({action:"append",sheet,row,...meta(sheet)});const rr=row.slice();rr._row=res.row;rr._id=res.id||"";
   listOf(sheet).push(mapRow(sheet,rr));closeSheet();renderAll();toast("تم الحفظ، يظهر للجميع خلال دقائق")}
 
 /* ---------- ads (festivals, offers) ---------- */
 const AD_COLS=["العنوان","الجهة","من تاريخ","إلى تاريخ","المكان","الوقت","التفاصيل","رابط","الهاتف","رابط الموقع"];
 const AD_TITLE="طلب إضافة إعلان – دواوين الوفرة";
 const adKey=a=>evKey("ad"+a.startDate,a.title);
-const adLink=a=>SITE+"/a/"+adKey(a);
+const adLink=a=>SITE+"/a/"+(a._id||adKey(a));
 const isPerm=v=>/دائم/.test(String(v||""));
 function rowToAd(r){const perm=isPerm(r[3])||isPerm(r[2]);const s=normDate(r[2])||(perm?"2000-01-01":"");let e=perm?"9999-12-31":(normDate(r[3])||s);if(e<s)e=s;
-  return{perm,title:r[0]||"",org:r[1]||"",startDate:s,endDate:e,place:r[4]||"",time:r[5]||"",details:r[6]||"",link:r[7]||"",phone:toLatin(r[8]),mapUrl:r[9]||"",photo:r[10]||"",video:r[11]||"",_row:r._row,raw:Array.from({length:12},(_,k)=>r[k]||"")}}
+  return{perm,title:r[0]||"",org:r[1]||"",startDate:s,endDate:e,place:r[4]||"",time:r[5]||"",details:r[6]||"",link:r[7]||"",phone:toLatin(r[8]),mapUrl:r[9]||"",photo:r[10]||"",video:r[11]||"",_row:r._row,_id:r._id,raw:Array.from({length:12},(_,k)=>r[k]||"")}}
 function daysBetween(a,b){return Math.round((parse(b)-parse(a))/864e5)}
 const dayWord=n=>n===2?"يومين":n<=10?n+" أيام":n+" يوماً";
 function adWhen(a){if(a.perm)return"إعلان دائم";const t=todayStr();const one=a.startDate===a.endDate;
@@ -572,7 +577,7 @@ function adText(a){const L=["📢 "+a.title];if(a.org)L.push("الجهة: "+a.or
   L.push("","📲 التفاصيل في تطبيق دواوين الوفرة:",adLink(a));return L.join("\n")}
 function adCard(a){const st=status(a);const facts=el("dl",{class:"facts"});const add=(k,v,cls)=>{if(!v)return;facts.append(el("dt",{text:k}),el("dd",cls?{class:cls,text:v}:{text:v}))};
   add("الوقت",a.time);add("المكان",a.place);add("التواصل",a.phone,"mono");
-  return el("article",{class:"dcard",id:"ad-"+adKey(a)},photoEl(a.photo,a.title),videoEl(a.video),
+  return el("article",{class:"dcard",id:"ad-"+(a._id||adKey(a)),"data-k":"ad-"+adKey(a)},photoEl(a.photo,a.title),videoEl(a.video),
     el("div",{class:"row"},el("span",{class:"chip "+(a.perm||st==="now"?"now":"soon"),text:a.perm?"دائم":st==="now"?"جارٍ الآن":"قادم"}),a.org?el("span",{class:"chip soft",text:a.org}):null),
     el("h3",{text:a.title}),a.perm?null:el("div",{class:"ad-when",text:adWhen(a)}),facts,a.details?el("div",{class:"ad-details",text:a.details}):null,
     el("div",{class:"actions"},el("button",{class:"btn sm",type:"button",onclick:()=>shareText(adText(a),a.photo,"إعلان.jpg")},"مشاركة واتساب"),
@@ -623,7 +628,7 @@ $("#eventForm").addEventListener("submit",async e=>{e.preventDefault();backTo="e
   const row=[kindLabel,g("person"),g("family"),start,end,venue,area,menT,g("wvenue"),womenT,g("contact"),g("map"),g("notes")];
   if(admin.on&&state.events.some(x=>x!==old&&x.person.trim()===row[1].trim()&&x.startDate===row[3])){setNote("«"+row[1]+"» مسجّلة مسبقاً بنفس التاريخ "+row[3]+"، فلم أكررها. لتغيير شيء فيها استخدم زر «تعديل» في بطاقتها.");closeSheet();toast("المناسبة موجودة مسبقاً");return}
   if(admin.on){const b=$("#e-save");b.disabled=true;try{row.push(await photoFrom($("#e-file"),g("photo")),reason,burial);
-      if(old){await api({action:"update",sheet:"events",rowNum:old._row,expect:old.raw[1],row});const rr=row.slice();rr._row=old._row;const k=state.events.indexOf(old);if(k>=0)state.events[k]=rowToEvent(rr);evEditing=null;closeSheet();renderEvents();toast("تم حفظ التعديل")}
+      if(old){await api({action:"update",sheet:"events",id:old._id,rowNum:old._row,expect:old.raw[1],row});const rr=row.slice();rr._row=old._row;rr._id=old._id;const k=state.events.indexOf(old);if(k>=0)state.events[k]=rowToEvent(rr);evEditing=null;closeSheet();renderEvents();toast("تم حفظ التعديل")}
       else await saveRow("events",row)}
     catch(err){if(!changedErr(err))adminFail(err)}finally{b.disabled=false}return}
   const lines=linesFor(EV_TITLE,EV_COLS,row);if(reason)lines.push("سبب الدعوة: "+reason);if(burial)lines.push("الدفن: "+burial);showSend(lines)});
@@ -644,7 +649,7 @@ const SV_TITLE="طلب إضافة خدمة – دواوين الوفرة";
 state.svFilter="all";
 const svKey=v=>evKey("sv"+v.phone,v.name);
 const splitCrafts=t=>String(t||"").split(/[،,]/).map(x=>x.trim()).filter(x=>x&&x!=="أخرى");
-function rowToSv(r){const crafts=splitCrafts(r[1]);return{name:r[0]||"",crafts,craft:crafts.join("، "),phone:toLatin(r[2]).replace(/[^\d+]/g,""),areas:r[3]||"",notes:r[4]||"",mapUrl:r[5]||"",photo:r[6]||"",_row:r._row,raw:Array.from({length:7},(_,k)=>r[k]||"")}}
+function rowToSv(r){const crafts=splitCrafts(r[1]);return{name:r[0]||"",crafts,craft:crafts.join("، "),phone:toLatin(r[2]).replace(/[^\d+]/g,""),areas:r[3]||"",notes:r[4]||"",mapUrl:r[5]||"",photo:r[6]||"",_row:r._row,_id:r._id,raw:Array.from({length:7},(_,k)=>r[k]||"")}}
 const allCrafts=()=>CRAFTS.concat([...new Set(state.sv.flatMap(v=>v.crafts))].filter(c=>!CRAFTS.includes(c)));
 /* one phone number = one entry; same number in another section needs a second press */
 const phoneKey=p=>{let d=toLatin(p).replace(/\D/g,"");if(d.startsWith("00"))d=d.slice(2);if(d.length>8&&d.startsWith("965"))d=d.slice(3);return d};
@@ -705,15 +710,15 @@ $("#svForm").addEventListener("submit",async e=>{e.preventDefault();backTo="v";c
   if(!dupGate("services",phone,svEditing,$("#s-dup")))return;
   const row=[g("name"),crafts.join("، "),phone,g("areas"),g("notes"),g("map")];
   if(admin.on){const b=$("#s-save");b.disabled=true;try{row.push(await photoFrom($("#s-file"),g("photo")));
-      if(svEditing){const rec=svEditing;await api({action:"update",sheet:"services",rowNum:rec._row,expect:rec.raw[0],row,...meta("services")});
-        const rr=row.slice();rr._row=rec._row;const k=state.sv.indexOf(rec);if(k>=0)state.sv[k]=rowToSv(rr);svEditing=null;closeSheet();renderSv();toast("تم حفظ التعديل")}
+      if(svEditing){const rec=svEditing;await api({action:"update",sheet:"services",id:rec._id,rowNum:rec._row,expect:rec.raw[0],row,...meta("services")});
+        const rr=row.slice();rr._row=rec._row;rr._id=rec._id;const k=state.sv.indexOf(rec);if(k>=0)state.sv[k]=rowToSv(rr);svEditing=null;closeSheet();renderSv();toast("تم حفظ التعديل")}
       else await saveRow("services",row)}
     catch(err){if(!changedErr(err))adminFail(err)}finally{b.disabled=false}return}
   showSend(linesFor(SV_TITLE,SV_COLS,row))});
 $("#s-del").addEventListener("click",()=>{$("#s-delConfirm").hidden=false});
 $("#s-delNo").addEventListener("click",()=>{$("#s-delConfirm").hidden=true});
 $("#s-delYes").addEventListener("click",async()=>{const rec=svEditing;if(!rec)return;const b=$("#s-delYes");b.disabled=true;
-  try{await api({action:"delete",sheet:"services",rowNum:rec._row,expect:rec.raw[0],...meta("services")});const k=state.sv.indexOf(rec);if(k>=0)state.sv.splice(k,1);
+  try{await api({action:"delete",sheet:"services",id:rec._id,rowNum:rec._row,expect:rec.raw[0],...meta("services")});const k=state.sv.indexOf(rec);if(k>=0)state.sv.splice(k,1);
     state.sv.forEach(x=>{if(x._row>rec._row)x._row--});svEditing=null;closeSheet();renderSv();toast("تم الحذف")}
   catch(err){if(!changedErr(err))adminFail(err)}finally{b.disabled=false}});
 
@@ -807,13 +812,13 @@ function openApology(d){apDiw=d;$("#apologyForm").reset();$("#ap-name").textCont
   $("#ap-cancelRow").hidden=!(d.paused||d.offDates.length);syncAp();openSheet("اعتذار عن الاستقبال","a")}
 function syncAp(){const m=document.querySelector('input[name="ap-mode"]:checked').value;$("#ap-dateRow").hidden=m!=="date";$("#ap-reasonRow").hidden=m==="cancel"}
 document.querySelectorAll('input[name="ap-mode"]').forEach(x=>x.addEventListener("change",syncAp));
-async function saveApology(name,mode,date,reason,rowNum){const r=await api({action:"apology",name,mode,date,reason,rowNum:rowNum||""});
+async function saveApology(name,mode,date,reason,rowNum,id){const r=await api({action:"apology",name,mode,date,reason,rowNum:rowNum||"",id:id||""});
   const d=state.diw.find(x=>x._row===r.row&&x.name===name)||state.diw.find(x=>x.name===name);if(d){Object.assign(d,parseApology(r.value||"",mode==="cancel"?"":reason));if(d.raw){d.raw[9]=r.value||"";d.raw[10]=mode==="cancel"?"":reason}}
   closeSheet();renderDiw();toast(mode==="cancel"?"تم إلغاء الاعتذار":"تم حفظ الاعتذار")}
 $("#apologyForm").addEventListener("submit",async e=>{e.preventDefault();backTo="a";const m=document.querySelector('input[name="ap-mode"]:checked').value;
   const reason=$("#ap-reason").value.trim();const d=apDiw;const dt=$("#ap-date").value;
   if(m==="date"&&!dt){toast("اختر تاريخ الاعتذار");return}
-  if(admin.on){const b=$("#apologyForm button[type=submit]");b.disabled=true;try{await saveApology(d.name,m,dt,reason,d._row)}catch(err){adminFail(err)}finally{b.disabled=false}return}
+  if(admin.on){const b=$("#apologyForm button[type=submit]");b.disabled=true;try{await saveApology(d.name,m,dt,reason,d._row,d._id)}catch(err){adminFail(err)}finally{b.disabled=false}return}
   if(m==="date")showSend(["طلب اعتذار ديوان – دواوين الوفرة","","اسم الديوان: "+d.name,"اعتذار: "+dt+" ("+fmtLong.format(parse(dt))+")","سبب الاعتذار: "+reason]);
   else if(m==="pause")showSend(["طلب اعتذار ديوان – دواوين الوفرة","","اسم الديوان: "+d.name,"اعتذار: متوقف حتى إشعار آخر","سبب الاعتذار: "+reason]);
   else showSend(["طلب إلغاء اعتذار – دواوين الوفرة","","اسم الديوان: "+d.name,"عاد الديوان للاستقبال، يرجى مسح خانة الاعتذار."])});
@@ -853,7 +858,7 @@ function changedErr(err){if(err&&err.code==="changed"){toast("تغيّر الج�
 $("#reviewDel").addEventListener("click",()=>{$("#delConfirm").hidden=false});
 $("#delNo").addEventListener("click",()=>{$("#delConfirm").hidden=true});
 $("#delYes").addEventListener("click",async()=>{if(!editing)return;const {sheet,rec}=editing;const b=$("#delYes");b.disabled=true;
-  try{await api({action:"delete",sheet,rowNum:rec._row,expect:keyOf(sheet,rec),...meta(sheet)});const list=listOf(sheet);const k=list.indexOf(rec);if(k>=0)list.splice(k,1);
+  try{await api({action:"delete",sheet,id:rec._id,rowNum:rec._row,expect:keyOf(sheet,rec),...meta(sheet)});const list=listOf(sheet);const k=list.indexOf(rec);if(k>=0)list.splice(k,1);
     list.forEach(x=>{if(x._row>rec._row)x._row--});closeSheet();renderAll();toast("تم الحذف")}
   catch(err){if(!changedErr(err))adminFail(err)}finally{b.disabled=false}});
 $("#reviewSave").addEventListener("click",async()=>{const vals=[...$("#reviewFields").querySelectorAll("input")].map(x=>x.value.trim());const b=$("#reviewSave");
@@ -865,7 +870,7 @@ $("#reviewSave").addEventListener("click",async()=>{const vals=[...$("#reviewFie
       const vi=cols.indexOf("رابط الفيديو");if(vi>=0)row[vi]=await videoFrom($("#rv-vfile"),row[vi]);
       if(sheet==="events"){row[3]=normDate(row[3])||row[3];row[4]=normDate(row[4])||row[4]}
       if(sheet==="ads"){row[2]=normDate(row[2])||row[2];row[3]=isPerm(row[3])?"دائم":(normDate(row[3])||row[3])}
-      await api({action:"update",sheet,rowNum:rec._row,expect:keyOf(sheet,rec),row,...meta(sheet)});const rr=row.slice();rr._row=rec._row;
+      await api({action:"update",sheet,id:rec._id,rowNum:rec._row,expect:keyOf(sheet,rec),row,...meta(sheet)});const rr=row.slice();rr._row=rec._row;rr._id=rec._id;
       const list=listOf(sheet);const k=list.indexOf(rec);if(k>=0)list[k]=mapRow(sheet,rr);
       closeSheet();renderAll();toast("تم حفظ التعديل")}
     else if(pending==="events"){const row=vals.slice(0,13);row[3]=normDate(row[3])||row[3];row[4]=normDate(row[4])||row[4];row.push(await photoFrom($("#rv-file"),vals[13]),vals[14]||"",vals[15]||"");await saveRow("events",row)}
@@ -880,16 +885,16 @@ $("#reviewSave").addEventListener("click",async()=>{const vals=[...$("#reviewFie
 function showTab(t){state.tab=t;["events","diwaniyas","ads","services","restaurants","cafes","pharmacies","mosques","salons","realestate"].forEach(k=>{$("#tab-"+k).setAttribute("aria-selected",String(t===k));$("#view-"+k).hidden=t!==k})}
 $("#tab-events").addEventListener("click",()=>{location.hash="events"});$("#tab-restaurants").addEventListener("click",()=>{location.hash="restaurants"});$("#tab-cafes").addEventListener("click",()=>{location.hash="cafes"});$("#tab-pharmacies").addEventListener("click",()=>{location.hash="pharmacies"});$("#tab-mosques").addEventListener("click",()=>{location.hash="mosques"});$("#tab-salons").addEventListener("click",()=>{location.hash="salons"});$("#tab-realestate").addEventListener("click",()=>{location.hash="realestate"});$("#tab-ads").addEventListener("click",()=>{location.hash="ads"});$("#tab-services").addEventListener("click",()=>{location.hash="services"});$("#tab-diwaniyas").addEventListener("click",()=>{location.hash="diwaniyas"});
 const fromHash=()=>{const h=location.hash;showTab(/^#(diwaniyas|dw-)/.test(h)?"diwaniyas":/^#(ads|ad-)/.test(h)?"ads":/^#(services|sv-)/.test(h)?"services":/^#(restaurants|rs-)/.test(h)?"restaurants":/^#(cafes|cf-)/.test(h)?"cafes":/^#(pharmacies|ph-)/.test(h)?"pharmacies":/^#(mosques|mq-)/.test(h)?"mosques":/^#(salons|sl-)/.test(h)?"salons":/^#(realestate|rn-|ro-)/.test(h)?"realestate":"events");if(/^#ro-/.test(h))document.querySelector('#reSeg [data-re="offices"]').click();focusEv()};
-function focusEv(){const h=location.hash;if(!/^#(ev|dw|ad|sv|rs|cf|ph|mq|sl|rn|ro)-/.test(h))return;const c=document.getElementById(h.slice(1));if(c){c.scrollIntoView({block:"center"});c.classList.add("focus")}}window.addEventListener("hashchange",fromHash);fromHash();
+function focusEv(){const h=location.hash;if(!/^#(ev|dw|ad|sv|rs|cf|ph|mq|sl|rn|ro)-/.test(h))return;const c=document.getElementById(h.slice(1))||document.querySelector('[data-k="'+h.slice(1).replace(/[^\w-]/g,"")+'"]');if(c){c.scrollIntoView({block:"center"});c.classList.add("focus")}}window.addEventListener("hashchange",fromHash);fromHash();
 document.querySelectorAll("#view-events .seg button").forEach(b=>b.addEventListener("click",()=>{state.filter=b.dataset.f;document.querySelectorAll("#view-events .seg button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));renderEvents()}));
 $("#q").addEventListener("input",renderDiw);$("#openToday").addEventListener("change",renderDiw);
 
 /* ---------- load ---------- */
-function rowToDiw(r){return{name:r[0]||"",owner:r[1]||"",block:toLatin(r[2]),street:r[3]||"",days:parseDays(r[4]),hours:r[5]||"",phone:toLatin(r[6]),mapUrl:r[7]||"",notes:r[8]||"",...parseApology(r[9],r[10]),photo:r[11]||"",logo:r[12]||"",_row:r._row,raw:Array.from({length:13},(_,k)=>r[k]||"")}}
+function rowToDiw(r){return{name:r[0]||"",owner:r[1]||"",block:toLatin(r[2]),street:r[3]||"",days:parseDays(r[4]),hours:r[5]||"",phone:toLatin(r[6]),mapUrl:r[7]||"",notes:r[8]||"",...parseApology(r[9],r[10]),photo:r[11]||"",logo:r[12]||"",_row:r._row,_id:r._id,raw:Array.from({length:13},(_,k)=>r[k]||"")}}
 function rowToEvent(r){const s=normDate(r[3]);let e=normDate(r[4])||s;if(e<s)e=s;
   if(/عزا/.test(r[0]||"")&&s)e=addDays(s,2); /* condolences always run three days */
   const k0=String(r[0]||"").trim();const isInv=/^دعوة|عشا|عزيم|غدا|ريوق|قهو/.test(k0)&&!/عزا/.test(k0);
-  return{kind:/عزا/.test(k0)?"condolence":isInv?"dinner":"wedding",itype:isInv?(k0.replace(/^دعوة\s*/,"").trim()||"عشاء"):"",reason:r[14]||"",person:r[1]||"",family:r[2]||"",startDate:s,endDate:e,venue:r[5]||"",area:r[6]||"",menTime:r[7]||"",womenVenue:r[8]||"",womenTime:r[9]||"",contact:toLatin(r[10]),mapUrl:r[11]||"",notes:r[12]||"",photo:r[13]||"",burial:r[15]||"",_row:r._row,raw:Array.from({length:16},(_,k)=>r[k]||"")}}
+  return{kind:/عزا/.test(k0)?"condolence":isInv?"dinner":"wedding",itype:isInv?(k0.replace(/^دعوة\s*/,"").trim()||"عشاء"):"",reason:r[14]||"",person:r[1]||"",family:r[2]||"",startDate:s,endDate:e,venue:r[5]||"",area:r[6]||"",menTime:r[7]||"",womenVenue:r[8]||"",womenTime:r[9]||"",contact:toLatin(r[10]),mapUrl:r[11]||"",notes:r[12]||"",photo:r[13]||"",burial:r[15]||"",_row:r._row,_id:r._id,raw:Array.from({length:16},(_,k)=>r[k]||"")}}
 state.ads=[];state.sv=[];state.loaded.a=state.loaded.v=false;applyAdmin();renderAll();/* pull down at the top of the page to reload */
 (function(){const ptr=$("#ptr"),icon=$("#ptrIcon"),txt=$("#ptrText");let y0=null,dy=0,busy=false;const LIM=80;
   const show=(d)=>{const k=Math.min(d,LIM*1.3);ptr.style.transform="translate(-50%,"+(k-70)+"px)";ptr.style.opacity=String(Math.min(1,d/LIM))};
@@ -899,7 +904,7 @@ state.ads=[];state.sv=[];state.loaded.a=state.loaded.v=false;applyAdmin();render
   window.addEventListener("touchend",()=>{if(y0==null)return;y0=null;if(dy*.6>=LIM){busy=true;ptr.classList.add("spin");icon.textContent="↻";txt.textContent="جارٍ التحديث…";show(LIM);setTimeout(()=>location.reload(),150)}else show(0)});})();
 renderGreetBanner();try{$("#yr").textContent=String(Math.max(2026,kwNow().getFullYear()))}catch(e){}
 async function sessionCheck(){try{const r=await fetch("/api/session",{credentials:"same-origin",cache:"no-store"});const j=await r.json();admin.on=!!j.ok}catch(e){admin.on=false}applyAdmin()}
-const toRows=list=>(list||[]).map(x=>{const r=(x.v||[]).map(v=>String(v==null?"":v).trim());r._row=x.row;return r}).filter(r=>r.some(Boolean));
+const toRows=list=>(list||[]).map(x=>{const r=(x.v||[]).map(v=>String(v==null?"":v).trim());r._row=x.row;r._id=x.id||"";return r}).filter(r=>r.some(Boolean));
 const splitData=j=>({diw:toRows(j.diwaniyas),ev:toRows(j.events),ads:toRows(j.ads),sv:toRows(j.services),dirs:Object.fromEntries(Object.keys(DIRS).map(k=>[k,toRows(j[k])])),at:j.at,stale:j.stale});
 /* visitors read the filtered public copy through the gateway; admins read the full sheet with row numbers */
 async function loadLive(){const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),20000);

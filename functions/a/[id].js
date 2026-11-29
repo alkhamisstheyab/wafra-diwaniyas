@@ -1,41 +1,24 @@
 // Share page for one announcement: WhatsApp preview (title + photo), then opens the app on that card
 import { getPublic } from "../_lib/gas.js";
+import { findShared, cleanLinkId } from "../_lib/links.js";
 
-function evKey(start, person) {
-  const t = String(start || "") + "|" + String(person || "").trim();
-  let h = 2166136261;
-  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
-  return h.toString(36);
-}
-const pad = n => String(n).padStart(2, "0");
-const toLatin = s => String(s || "").replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
-function normDate(s) {
-  s = toLatin(s).trim();
-  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/); if (m) return m[1] + "-" + pad(m[2]) + "-" + pad(m[3]);
-  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
-  if (m) { const a = +m[1], b = +m[2]; const [dd, mm] = a > 12 ? [a, b] : b > 12 ? [b, a] : [a, b]; return m[3] + "-" + pad(mm) + "-" + pad(dd); }
-  return "";
-}
 const esc = s => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 export async function onRequestGet({ params, request, env, waitUntil }) {
-  // Share ids are short base-36 hashes; anything else is ignored so it never reaches the page.
-  const raw = String(params.id || "").toLowerCase();
-  const id = /^[0-9a-z]{1,13}$/.test(raw) ? raw : "";
+  // Share ids are a record id (10 characters) or an older short hash; anything else is ignored so it never reaches the page.
+  const id = cleanLinkId(params.id);
   const origin = new URL(request.url).origin;
-  const target = origin + "/#ad-" + id;
+  let target = origin + "/#ad-" + id;
   let title = "إعلانات الوفرة", desc = "مهرجانات وفعاليات وعروض تهم أهالي مدينة الوفرة السكنية", image = origin + "/icon-512.png";
   try {
-    const j = await getPublic(env, { waitUntil });
-    for (const x of (j.ads || [])) {
-      const v = x.v || [];
-      const start = normDate(v[2]);
-      if (!v[0] || !start || evKey("ad" + start, v[0]) !== id) continue;
+    const hit = findShared(await getPublic(env, { waitUntil }), "a", id);
+    if (hit) {
+      const v = hit.v;
+      if (hit.id) target = origin + "/#ad-" + hit.id;
       title = "📢 " + v[0];
       desc = [v[1], v[5], v[4]].filter(Boolean).join(" · ") || desc;
       const m = String(v[10] || "").match(/(?:\/file\/d\/|[?&]id=)([\w-]{20,})/);
       if (m) image = origin + "/img?id=" + m[1];
-      break;
     }
   } catch (e) {}
   const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">

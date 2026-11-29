@@ -79,6 +79,7 @@ npm test
 | `tests/helpers/gas-mock.js` | محاكاة كاملة لخدمات Apps Script (Sheets وDrive وProperties وCache وLock وساعة قابلة للتقديم) |
 | `tests/server.test.js` | اختبارات Unit للخادم |
 | `tests/gateway.test.js` | اختبارات Integration: كود الدوال الحقيقي مع الخادم المحاكى |
+| `tests/stage2.test.js` | المعرّفات، والنقل، والروابط القديمة، ومنع التكرار، والنسخ الاحتياطي، والاسترجاع، والتوافق مع كود المرحلة الأولى |
 | `tests/e2e.test.js` | Playwright: الصفحة الحقيقية مع CSP، والدوال، والخادم المحاكى، ولا شيء يصل إلى Google |
 
 ## النشر
@@ -112,6 +113,15 @@ Settings → Variables and Secrets، كل بيئة على حدة:
 - **الموقع:** Cloudflare Pages ← Deployments ← Rollback، أو فرع `backup-before-stage1`.
 - **Apps Script:** اختيار الإصدار السابق من Manage deployments.
 - **الخصائص:** بقاء `PIN` القديم يجعل الكود القديم يعمل مباشرة.
+
+## المرحلة الثانية: المعرّفات والروابط والنسخ الاحتياطي
+
+- لكل سجل معرّف ثابت في عمود «المعرّف»، والتعديل والحذف وروابط المشاركة به.
+- روابط المشاركة القديمة تبقى تعمل عبر ورقة «الروابط القديمة» (`functions/_lib/links.js`).
+- كل حفظ يحمل رقم عملية، فإعادة المحاولة بعد انتهاء الوقت لا تكرر السجل.
+- نسخ الصور يومياً، وملف Excel أسبوعياً إلى البريد، ودليل الاسترجاع في `docs/RESTORE.md`.
+
+النقل لمرة واحدة من محرر Apps Script: `migrateIdsDryRun` (معاينة)، ثم `migrateIds`، ثم `verifyIds`، ثم `setupBackups` بعد ضبط `BACKUP_EMAIL`. تشغيل `migrateIds` مرة ثانية لا يغيّر شيئاً.
 
 ## تخزين البيانات
 

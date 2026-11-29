@@ -73,7 +73,11 @@ async function newPage(G, browserOpts = {}) {
     url = String(url);
     if (url === GAS_URL) {
       if (G.down) throw new Error('simulated outage');
-      return new Response(JSON.stringify(JSON.parse(G.api.doPost({ postData: { contents: init.body } }).t)));
+      const out = JSON.stringify(JSON.parse(G.api.doPost({ postData: { contents: init.body } }).t));
+      // the server finishes the work, but the answer never reaches Cloudflare in time
+      const b = JSON.parse(init.body);
+      if (G.timeoutOn && b.req && b.req.action === G.timeoutOn) { G.timeoutOn = null; const e = new Error('The operation was aborted'); e.name = 'AbortError'; throw e; }
+      return new Response(out);
     }
     if (url.startsWith('https://drive.google.com/thumbnail')) return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), { headers: { 'content-type': 'image/jpeg' } });
     throw new Error('unexpected fetch ' + url);
@@ -307,9 +311,76 @@ test('share pages and image proxy through the browser', async () => {
   const G = makeServer();
   const { browser, page } = await newPage(G);
   const res = await page.goto(ORIGIN + '/e/' + encodeURIComponent('x</script><script>window.pwned=1</script>'));
-  assert.equal(await page.evaluate(() => window.pwned), undefined);
   assert.ok(res.headers()['content-security-policy']);
+  assert.ok(!(await res.text()).includes('<script>window.pwned'), 'the id never reaches the page unescaped');
+  await page.waitForURL(/#ev-$/); // the share page forwards to the app at once; let it finish before the next visit
+  assert.equal(await page.evaluate(() => window.pwned), undefined);
   const img = await page.goto(ORIGIN + '/img?id=NOTPUBLISHED1234567890ab');
   assert.equal(img.status(), 404);
+  await browser.close();
+});
+
+test('stage 2: share links use the record id; an old link still opens its card', async () => {
+  const G = makeServer();
+  G.api.migrateIds();
+  const { browser, page, ctx } = await newPage(G);
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
+  await open(page);
+  const sh = G.sheets['المناسبات'], c = sh.d[0].indexOf('المعرّف'), id = sh.d[1][c];
+  assert.match(id, /^[0-9a-hjkmnp-tv-z]{10}$/);
+  assert.equal(await page.locator('#ev-' + id).count(), 1, 'the card is addressed by its id');
+  const oldKey = await page.getAttribute('#ev-' + id, 'data-k');
+  // a link sent on WhatsApp before stage 2
+  await page.goto(ORIGIN + '/e/' + oldKey.slice(3));
+  await page.waitForURL(new RegExp('#ev-' + id + '$'));
+  await page.waitForTimeout(1200);
+  assert.equal(await page.evaluate(i => document.getElementById('ev-' + i).classList.contains('focus'), id), true);
+  // the two diwans with the same name now have different links
+  await page.click('#tab-diwaniyas'); await page.waitForTimeout(200);
+  const ids = await page.$$eval('#view-diwaniyas article[id^="dw-"]', a => a.map(x => x.id));
+  assert.equal(new Set(ids).size, 2);
+  await browser.close();
+});
+
+test('stage 2: admin edit reaches the right record even when the page is out of date', async () => {
+  const G = makeServer();
+  G.api.migrateIds();
+  const { browser, page } = await newPage(G);
+  page.setDefaultTimeout(8000);
+  await open(page);
+  await loginUI(page);
+  await page.waitForSelector('#adminBar:not([hidden])'); await page.waitForTimeout(1200);
+  const sh = G.sheets['الخدمات'], c = sh.d[0].indexOf('المعرّف'), target = sh.d[2][c]; // أبو علي
+  // meanwhile someone deletes the row above it in Google Sheets: the page still thinks it is row 3
+  sh.d.splice(1, 1);
+  await page.evaluate(() => { location.hash = 'services'; }); await page.waitForTimeout(300);
+  const card = page.locator('#svOut article').filter({ hasText: 'أبو علي' }).first();
+  await card.locator('button:has-text("تعديل")').click(); await page.waitForTimeout(300);
+  await page.fill('#s-name', 'أبو علي المعدّل');
+  await page.locator('#svForm button[type=submit]').first().click(); await page.waitForTimeout(1500);
+  const row = sh.d.find(r => r[c] === target);
+  assert.equal(row[0], 'أبو علي المعدّل');
+  assert.equal(sh.d.length, 2, 'nothing else was added or overwritten');
+  await browser.close();
+});
+
+test('stage 2: a save whose answer is lost is retried once and stored once', async () => {
+  const G = makeServer();
+  G.api.migrateIds();
+  const { browser, page, log } = await newPage(G);
+  page.setDefaultTimeout(15000);
+  await open(page);
+  await loginUI(page);
+  await page.waitForSelector('#adminBar:not([hidden])'); await page.waitForTimeout(1200);
+  await page.evaluate(() => { location.hash = 'services'; });
+  await page.click('#addSv'); await page.waitForTimeout(300);
+  await page.fill('#s-name', 'أبو مهلة'); await page.fill('#s-phone', '90004321');
+  await page.locator('#s-crafts input').first().check();
+  await page.evaluate(() => { window.__toasts = []; new MutationObserver(() => window.__toasts.push(document.getElementById('toast').textContent)).observe(document.getElementById('toast'), { childList: true, characterData: true, subtree: true }); });
+  G.timeoutOn = 'append';
+  await page.locator('#svForm button[type=submit]').first().click();
+  await page.waitForFunction(() => window.__toasts.some(t => /لم يتكرر/.test(t)), null, { timeout: 12000 });
+  assert.equal(log.posts.filter(a => a === 'append').length, 2, 'the app retried by itself');
+  assert.equal(G.sheets['الخدمات'].d.filter(r => r[0] === 'أبو مهلة').length, 1, 'stored once');
   await browser.close();
 });

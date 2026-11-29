@@ -1,41 +1,26 @@
 // Share page for one occasion: gives WhatsApp a preview (title + invitation photo), then opens the app on that card
 import { getPublic } from "../_lib/gas.js";
+import { findShared, cleanLinkId } from "../_lib/links.js";
 
-function evKey(start, person) {
-  const t = String(start || "") + "|" + String(person || "").trim();
-  let h = 2166136261;
-  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
-  return h.toString(36);
-}
-const pad = n => String(n).padStart(2, "0");
-const toLatin = s => String(s || "").replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
-function normDate(s) {
-  s = toLatin(s).trim();
-  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/); if (m) return m[1] + "-" + pad(m[2]) + "-" + pad(m[3]);
-  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/); if (m) return m[3] + "-" + pad(m[2]) + "-" + pad(m[1]);
-  return "";
-}
 const esc = s => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 export async function onRequestGet({ params, request, env, waitUntil }) {
-  // Share ids are short base-36 hashes; anything else is ignored so it never reaches the page.
-  const raw = String(params.id || "").toLowerCase();
-  const id = /^[0-9a-z]{1,13}$/.test(raw) ? raw : "";
+  // Share ids are a record id (10 characters) or an older short hash; anything else is ignored so it never reaches the page.
+  const id = cleanLinkId(params.id);
   const origin = new URL(request.url).origin;
-  const target = origin + "/#ev-" + id;
+  let target = origin + "/#ev-" + id;
   let title = "دواوين الوفرة", desc = "دليل دواوين مدينة الوفرة السكنية والأفراح والتعازي", image = origin + "/icon-512.png";
   try {
-    const rows = ((await getPublic(env, { waitUntil })).events || []).map(r => r.v || []);
-    for (const x of rows) {
-      const start = normDate(x[3]);
-      if (!x[1] || !start || evKey(start, x[1]) !== id) continue;
+    const hit = findShared(await getPublic(env, { waitUntil }), "e", id);
+    if (hit) {
+      const x = hit.v;
+      if (hit.id) target = origin + "/#ev-" + hit.id;
       const k0 = String(x[0] || "").trim(), isC = /عزا/.test(k0), isD = !isC && /^دعوة|عشا|عزيم|غدا|ريوق|قهو/.test(k0);
       const itype = isD ? (k0.replace(/^دعوة\s*/, "").trim() || "عشاء") : "";
       title = isC ? "عزاء المرحوم/ة " + x[1] : (isD ? "دعوة " + itype + ": " : "زواج ") + x[1] + (x[2] && !x[1].includes(x[2]) ? " " + x[2] : "") + (isD && x[14] ? " بمناسبة " + x[14] : "");
       desc = [x[5], x[6], x[7]].filter(Boolean).join(" · ") || desc;
       const m = String(x[13] || "").match(/(?:\/file\/d\/|[?&]id=)([\w-]{20,})/);
       if (m) image = origin + "/img?id=" + m[1];
-      break;
     }
   } catch (e) {}
   const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">

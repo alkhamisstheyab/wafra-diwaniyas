@@ -7,6 +7,10 @@
 //   PIN             رمز الإدارة القديم نصاً (يُحذف عند تغيير الرمز من الإدارة)
 //   GEMINI_KEY      مفتاح قراءة الصور
 //   LEGACY_PIN      "off" يغلق الطريقة القديمة (الرمز مع كل طلب مباشرة)
+//   ROWNUM_EDITS    "off" يغلق التعديل برقم السطر (بعد أن تتحدث نسخ التطبيق عند الجميع)
+//   BACKUP_EMAIL    بريد النسخة الأسبوعية (الافتراضي: بريد صاحب المشروع)
+//   MEDIA_BACKUP / EMAIL_BACKUP  "off" يوقف نسخ الصور / البريد الأسبوعي
+//   RESTORE_FROM    رابط نسخة احتياطية، مؤقتاً أثناء الاسترجاع فقط
 // =====================================================================
 
 const PROPS = PropertiesService.getScriptProperties();
@@ -37,7 +41,7 @@ const SECTIONS = {
   rentals: { sheet: "عقارات للإيجار", keyCol: 1, fields: [{"h": "نوع العقار", "t": "enum", "req": 1, "opts": ["بيت كامل", "دور", "شقة", "ملحق", "محل", "أخرى"]}, {"h": "القطعة", "t": "number"}, {"h": "الإيجار الشهري (د.ك)", "t": "number"}, {"h": "عدد الغرف", "t": "number"}, {"h": "عدد الحمامات", "t": "number"}, {"h": "التفاصيل", "t": "long"}, {"h": "هاتف المعلن", "t": "phone", "req": 1}, {"h": "اسم المعلن", "t": "text"}, {"h": "رابط الموقع", "t": "url"}, {"h": "صورة العقار", "t": "url"}, {"h": "تاريخ الإضافة", "t": "date"}, {"h": "الحالة", "t": "enum", "opts": ["متاح", "تم التأجير"]}] },
   offices: { sheet: "المكاتب العقارية", keyCol: 1, fields: [{"h": "اسم المكتب", "t": "text", "req": 1}, {"h": "المسؤول", "t": "text"}, {"h": "الهاتف", "t": "phone", "req": 1}, {"h": "الخدمات", "t": "list"}, {"h": "العنوان", "t": "text"}, {"h": "رابط الموقع", "t": "url"}, {"h": "حساب إنستغرام أو رابط", "t": "url"}, {"h": "ملاحظات", "t": "long"}, {"h": "صورة أو شعار", "t": "url"}] },
 };
-const ADMIN_SHEETS = ['المحذوفات', 'سجل العمليات', 'سجل الأخطاء'];
+const ADMIN_SHEETS = ['المحذوفات', 'سجل العمليات', 'سجل الأخطاء', 'الروابط القديمة', 'نسخ الصور'];
 const MAX = { text: 200, long: 2000, url: 1000, phone: 40, date: 40, number: 20, enum: 80, list: 400 };
 
 function sectionOf(key) { return Object.prototype.hasOwnProperty.call(SECTIONS, key) ? SECTIONS[key] : null; }
@@ -311,40 +315,151 @@ function validateRow(key, row, opts) {
 }
 const unneutralize = v => String(v).replace(/^'(?=[=@+\-])/, '');
 
+// ---------- المعرّفات الثابتة ----------
+// لكل سجل معرّف من 10 خانات في عمود «المعرّف» بعد الأعمدة المعتمدة. لا يتغير بالتعديل أو الترتيب أو حذف سطر آخر.
+const ID_HEADER = 'المعرّف';
+const ID_ALPHA = '0123456789abcdefghjkmnpqrstvwxyz';
+const isId = s => /^[0-9a-hjkmnp-tv-z]{10}$/.test(String(s || ''));
+function newId() {
+  const h = Utilities.getUuid().replace(/-/g, '');
+  let o = '';
+  for (let i = 0; i < 10; i++) o += ID_ALPHA[parseInt(h.substr(i * 2, 2), 16) % 32];
+  return o;
+}
+// رقم عمود «المعرّف» في الورقة (0 إن لم يوجد). create: يضيفه بعد الأعمدة المعتمدة وأي أعمدة إضافية.
+function idCol(sh, key, create) {
+  const n = sh.getLastColumn();
+  if (n) {
+    const hdr = sh.getRange(1, 1, 1, n).getValues()[0];
+    for (let i = 0; i < hdr.length; i++) if (String(hdr[i]).trim() === ID_HEADER) return i + 1;
+  }
+  if (!create) return 0;
+  const c = Math.max(n, sectionOf(key).fields.length) + 1;
+  sh.getRange(1, c).setValue(ID_HEADER).setFontWeight('bold').setFontColor('#ffffff').setBackground('#5B6760');
+  try { sh.getRange(1, c, sh.getMaxRows(), 1).protect().setDescription('معرّفات ثابتة: لا تعدّلها').setWarningOnly(true); } catch (e) { logError('idCol:protect', e); }
+  return c;
+}
+// يضع معرّفاً لكل سطر بلا معرّف (أو بمعرّف مكرر أو غير صالح). يُستدعى والقفل مأخوذ.
+function ensureIds(key) {
+  const sh = sheetFor(key, false);
+  if (!sh || sh.getLastRow() < 2) return { assigned: 0, fixed: 0 };
+  const c = idCol(sh, key, true);
+  const n = sh.getLastRow() - 1;
+  const rng = sh.getRange(2, c, n, 1);
+  const col = rng.getValues().map(x => String(x[0]).trim());
+  const seen = {};
+  let assigned = 0, fixed = 0;
+  const outCol = col.map(v => {
+    if (isId(v) && !seen[v]) { seen[v] = 1; return [v]; }
+    if (v) fixed++; else assigned++;
+    let id; do { id = newId(); } while (seen[id]);
+    seen[id] = 1;
+    return [id];
+  });
+  if (fixed) logError('ensureIds', 'معرّفات مكررة أو غير صالحة أُصلحت في ' + nameFor(key) + ': ' + fixed);
+  if (assigned || fixed) rng.setNumberFormat('@').setValues(outCol);
+  return { assigned: assigned, fixed: fixed };
+}
+function rowOfId(sh, c, id) {
+  if (!c || !isId(id) || sh.getLastRow() < 2) return 0;
+  const col = sh.getRange(2, c, sh.getLastRow() - 1, 1).getValues();
+  for (let i = 0; i < col.length; i++) if (String(col[i][0]).trim() === id) return i + 2;
+  return 0;
+}
+
+// ---------- الروابط القديمة ----------
+// روابط المشاركة قبل المرحلة الثانية كانت ملخّصاً للاسم والتاريخ. هذه الورقة تحفظ كل رابط قديم مع معرّف سجله،
+// فيبقى الرابط المرسل في واتساب يعمل حتى بعد تصحيح الاسم أو التاريخ. نفس طريقة التطبيق (app.js) حرفياً.
+const LINK_HEADERS = ['الوقت', 'النوع', 'الرابط القديم', 'القسم', 'المعرّف'];
+const LINK_TYPES = { events: 'e', diwaniyas: 'd', ads: 'a' };
+function legacyHash(t) {
+  let h = 2166136261;
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h.toString(36);
+}
+function appDate(s) {
+  s = toLatin(s).trim();
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (m) return m[1] + '-' + pad(+m[2]) + '-' + pad(+m[3]);
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+  if (m) { const a = +m[1], b = +m[2]; const dm = a > 12 ? [a, b] : b > 12 ? [b, a] : [a, b]; if (dm[1] < 1 || dm[1] > 12 || dm[0] < 1 || dm[0] > 31) return ''; return m[3] + '-' + pad(dm[1]) + '-' + pad(dm[0]); }
+  return '';
+}
+// الرابط القديم لسجل كما كان التطبيق يصنعه، أو '' للأقسام التي ليس لها صفحة مشاركة
+function legacyKey(key, v) {
+  v = v.map(x => String(x == null ? '' : x).trim());
+  if (key === 'events') return legacyHash(appDate(v[3]) + '|' + v[1]);
+  if (key === 'diwaniyas') return legacyHash('dw|' + v[0]);
+  if (key === 'ads') {
+    const perm = /دائم/.test(v[3]) || /دائم/.test(v[2]);
+    return legacyHash('ad' + (appDate(v[2]) || (perm ? '2000-01-01' : '')) + '|' + v[0]);
+  }
+  return '';
+}
+function legacyLinks() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('الروابط القديمة');
+  const map = {};
+  if (!sh || sh.getLastRow() < 2) return map;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues().forEach(r => {
+    const k = String(r[1]) + ':' + String(r[2]);
+    if (isId(String(r[4])) && !map[k]) map[k] = String(r[4]);
+  });
+  return map;
+}
+function addLegacyLinks(entries) {
+  if (!entries.length) return;
+  const sh = adminSheet('الروابط القديمة', LINK_HEADERS);
+  const r = sh.getLastRow() + 1;
+  sh.getRange(r, 1, entries.length, 5).setNumberFormat('@').setValues(entries.map(e => [now_(), e.t, e.h, nameFor(e.key) || e.key, e.id]));
+}
+
 // ---------- القراءة ----------
 function readRows(key) {
   const sh = sheetFor(key, false);
   if (!sh || sh.getLastRow() < 2) return [];
   const n = sectionOf(key).fields.length;
-  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(n, 1)).getValues();
-  return vals.map((r, i) => ({ row: i + 2, v: r.map(c => unneutralize(cellText(c))) }));
+  const c = idCol(sh, key, false);
+  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(n, c, 1)).getValues();
+  return vals.map((r, i) => ({ row: i + 2, id: c ? String(r[c - 1]).trim() : '', v: r.slice(0, n).map(c2 => unneutralize(cellText(c2))) }));
 }
 function adminData() {
+  const lock = LockService.getScriptLock();
+  if (lock.tryLock(5000)) {
+    try { Object.keys(SECTIONS).forEach(k => { try { ensureIds(k); } catch (e) { logError('ensureIds:' + k, e); } }); }
+    finally { lock.releaseLock(); }
+  }
   const res = { ok: true, at: now_() };
   Object.keys(SECTIONS).forEach(k => { res[k] = readRows(k); });
   return res;
 }
-// العامة: الأعمدة المعتمدة فقط، بلا أرقام صفوف، وبلا المنتهي (المناسبات تبقى 14 يوماً بعد نهايتها كما يعرضها التطبيق)
+// العامة: الأعمدة المعتمدة والمعرّف فقط، بلا أرقام صفوف، وبلا المنتهي (المناسبات تبقى 14 يوماً بعد نهايتها كما يعرضها التطبيق)
 function publicData() {
   const t = today_(), cut = addDays(t, -14);
   const res = { ok: true, at: now_() };
   Object.keys(SECTIONS).forEach(k => {
-    let rows = readRows(k).map(r => r.v);
-    if (k === 'events') rows = rows.filter(v => {
-      const s = normDate(v[3]); if (!s) return false;
+    let rows = readRows(k);
+    if (k === 'events') rows = rows.filter(r => {
+      const v = r.v, s = normDate(v[3]); if (!s) return false;
       const kind = String(v[0] || '');
       const isInv = /^دعوة|عشا|عزيم|غدا|ريوق|قهو/.test(kind) && !/عزا/.test(kind);
       let e = normDate(v[4]) || s; if (/عزا/.test(kind)) e = addDays(s, 2);
       return isInv ? s >= t : e >= cut;
     });
-    if (k === 'ads') rows = rows.filter(v => {
+    if (k === 'ads') rows = rows.filter(r => {
+      const v = r.v;
       if (/دائم/.test(v[2] + v[3])) return true;
       const s = normDate(v[2]); if (!s) return false;
       return (normDate(v[3]) || s) >= t;
     });
-    if (k === 'diwaniyas' || k === 'events' || k === 'ads' || k === 'services') rows = rows.filter(v => String(v[0] || v[1] || '').trim());
-    res[k] = rows.map(v => ({ v: v }));
+    if (k === 'diwaniyas' || k === 'events' || k === 'ads' || k === 'services') rows = rows.filter(r => String(r.v[0] || r.v[1] || '').trim());
+    res[k] = rows.map(r => (isId(r.id) ? { id: r.id, v: r.v } : { v: r.v }));
   });
+  // الروابط القديمة للسجلات المنشورة فقط
+  const live = {};
+  ['events', 'diwaniyas', 'ads'].forEach(k => res[k].forEach(r => { if (r.id) live[r.id] = 1; }));
+  const links = {}, all = legacyLinks();
+  Object.keys(all).forEach(h => { if (live[all[h]]) links[h] = all[h]; });
+  res.links = links;
   return res;
 }
 
@@ -369,93 +484,147 @@ function runAction(req, ctx) {
     return { ok: true };
   }
 
+  if (a === 'upload') { const lock = LockService.getScriptLock(); lock.waitLock(15000); try { return upload(req); } finally { lock.releaseLock(); } }
+  if (['append', 'update', 'delete', 'restore', 'apology'].indexOf(a) < 0) return { ok: false, error: 'bad' };
+
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
-    if (a === 'append') {
-      const v = validateRow(req.sheet, req.row);
-      if (v.error) return { ok: false, error: v.error, field: v.field, reason: v.reason };
-      const sh = sheetFor(req.sheet, true);
-      const r = sh.getLastRow() + 1;
-      sh.getRange(r, 1, 1, v.row.length).setNumberFormat('@').setValues([v.row]);
-      publishFiles(v.row);
-      return withLog({ ok: true, row: r }, 'إضافة', req.sheet, r, labelOf(req.sheet, v.row), null, v.row, ctx);
+    // رقم العملية: الطلب نفسه إذا وصل مرة ثانية (إعادة محاولة بعد انتهاء الوقت أو ضغط مزدوج) يعيد النتيجة الأولى ولا يحفظ شيئاً
+    const opKey = /^[\w-]{8,64}$/.test(String(req.opId || '')) ? 'op_' + req.opId : '';
+    const cache = CacheService.getScriptCache();
+    if (opKey) {
+      const prev = cache.get(opKey);
+      if (prev) { const p = JSON.parse(prev); p.replayed = true; return p; }
     }
-    if (a === 'upload') return upload(req);
-    if (a === 'update' || a === 'delete') {
-      const sh = sheetFor(req.sheet, false);
-      const S = sectionOf(req.sheet);
-      const r = Number(req.rowNum);
-      if (!sh || !S || !(r >= 2) || r > sh.getLastRow()) return { ok: false, error: 'changed' };
-      const keyCol = S.keyCol;
-      if (String(unneutralize(cellText(sh.getRange(r, keyCol).getValue()))).trim() !== String(req.expect || '').trim()) return { ok: false, error: 'changed' };
-      const width = Math.max(sh.getLastColumn(), S.fields.length);
-      const before = sh.getRange(r, 1, 1, width).getValues()[0].map(c => unneutralize(cellText(c)));
-      if (a === 'delete') {
-        const tr = adminSheet('المحذوفات', ['وقت الحذف', 'مفتاح القسم', 'القسم', 'رقم الصف الأصلي', 'السجل', 'البيانات']);
-        const t = tr.getLastRow() + 1;
-        tr.getRange(t, 1, 1, 6).setNumberFormat('@').setValues([[now_(), String(req.sheet), nameFor(req.sheet), String(r), labelOf(req.sheet, before), JSON.stringify(before)]]);
-        sh.deleteRow(r);
-        unpublishFiles(before);
-        return withLog({ ok: true }, 'حذف', req.sheet, r, labelOf(req.sheet, before), before, null, ctx);
-      }
-      const v = validateRow(req.sheet, req.row, { before: before });
-      if (v.error) return { ok: false, error: v.error, field: v.field, reason: v.reason };
-      // الأعمدة الإضافية بعد المعتمدة (إن وُجدت) تبقى كما هي
-      sh.getRange(r, 1, 1, v.row.length).setNumberFormat('@').setValues([v.row]);
-      publishFiles(v.row);
-      return withLog({ ok: true }, 'تعديل', req.sheet, r, labelOf(req.sheet, v.row), before, v.row, ctx);
+    const res = writeAction(a, req, ctx);
+    if (opKey && res && res.ok) { try { cache.put(opKey, JSON.stringify(res), 21600); } catch (e) { logError('opCache', e); } }
+    return res;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// يحدد السطر: بالمعرّف أولاً، وبرقم السطر مع التحقق من الاسم للنسخ القديمة من التطبيق (حتى ROWNUM_EDITS=off)
+function locateRow(sh, key, req) {
+  const S = sectionOf(key);
+  if (req.id !== undefined && req.id !== '') {
+    const c = idCol(sh, key, false);
+    return rowOfId(sh, c, String(req.id)) || 0;
+  }
+  if (prop('ROWNUM_EDITS') === 'off') return 0;
+  const r = Number(req.rowNum);
+  if (!(r >= 2) || r > sh.getLastRow()) return 0;
+  if (String(unneutralize(cellText(sh.getRange(r, S.keyCol).getValue()))).trim() !== String(req.expect || '').trim()) return 0;
+  return r;
+}
+
+function writeAction(a, req, ctx) {
+  if (a === 'append') {
+    const v = validateRow(req.sheet, req.row);
+    if (v.error) return { ok: false, error: v.error, field: v.field, reason: v.reason };
+    const sh = sheetFor(req.sheet, true);
+    ensureIds(req.sheet);
+    const c = idCol(sh, req.sheet, true);
+    const r = sh.getLastRow() + 1;
+    const id = newId();
+    sh.getRange(r, 1, 1, v.row.length).setNumberFormat('@').setValues([v.row]);
+    sh.getRange(r, c).setNumberFormat('@').setValue(id);
+    publishFiles(v.row);
+    return withLog({ ok: true, row: r, id: id }, 'إضافة', req.sheet, r, labelOf(req.sheet, v.row), null, v.row, ctx);
+  }
+  if (a === 'update' || a === 'delete') {
+    const sh = sheetFor(req.sheet, false);
+    const S = sectionOf(req.sheet);
+    if (!sh || !S) return { ok: false, error: 'changed' };
+    ensureIds(req.sheet);
+    const r = locateRow(sh, req.sheet, req);
+    if (!r) return { ok: false, error: 'changed' };
+    const c = idCol(sh, req.sheet, false);
+    const width = Math.max(sh.getLastColumn(), S.fields.length);
+    const raw = sh.getRange(r, 1, 1, width).getValues()[0];
+    const id = c ? String(raw[c - 1]).trim() : '';
+    const before = raw.slice(0, S.fields.length).map(x => unneutralize(cellText(x)));
+    const full = raw.map(x => unneutralize(cellText(x)));
+    if (a === 'delete') {
+      const tr = adminSheet('المحذوفات', TRASH_HEADERS);
+      if (!String(tr.getRange(1, 7).getValue())) tr.getRange(1, 7).setValue(ID_HEADER);
+      const t = tr.getLastRow() + 1;
+      tr.getRange(t, 1, 1, 7).setNumberFormat('@').setValues([[now_(), String(req.sheet), nameFor(req.sheet), String(r), labelOf(req.sheet, before), JSON.stringify(full), id]]);
+      sh.deleteRow(r);
+      unpublishFiles(before);
+      return withLog({ ok: true, id: id }, 'حذف', req.sheet, r, labelOf(req.sheet, before), before, null, ctx);
     }
-    if (a === 'restore') {
-      const tr = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('المحذوفات');
-      const t = Number(req.trashRow);
-      if (!tr || !(t >= 2) || t > tr.getLastRow()) return { ok: false, error: 'changed' };
-      const rec = tr.getRange(t, 1, 1, 6).getValues()[0];
-      if (String(rec[0]) !== String(req.expect || '')) return { ok: false, error: 'changed' };
-      const key = String(rec[1]);
-      if (!sectionOf(key)) return { ok: false, error: 'section' };
-      let row;
-      try { row = JSON.parse(String(rec[5])); } catch (err) { return { ok: false, error: 'bad' }; }
-      row = row.slice(0, sectionOf(key).fields.length).map(String).map(x => neutralize(x, 'text'));
-      const sh = sheetFor(key, true);
-      const r = sh.getLastRow() + 1;
-      sh.getRange(r, 1, 1, row.length).setNumberFormat('@').setValues([row]);
-      tr.deleteRow(t);
-      publishFiles(row, true);
-      return withLog({ ok: true, row: r, key: key }, 'استرجاع', key, r, labelOf(key, row), null, row, ctx);
+    const v = validateRow(req.sheet, req.row, { before: before });
+    if (v.error) return { ok: false, error: v.error, field: v.field, reason: v.reason };
+    // الأعمدة الإضافية بعد المعتمدة (ومنها المعرّف) تبقى كما هي
+    sh.getRange(r, 1, 1, v.row.length).setNumberFormat('@').setValues([v.row]);
+    publishFiles(v.row);
+    // تغيّر الاسم أو التاريخ: الرابط القديم يبقى يفتح السجل نفسه
+    const t = LINK_TYPES[req.sheet];
+    if (t && id) {
+      const oldH = legacyKey(req.sheet, before), newH = legacyKey(req.sheet, v.row);
+      if (oldH !== newH && !legacyLinks()[t + ':' + oldH]) addLegacyLinks([{ t: t, h: oldH, key: req.sheet, id: id }]);
     }
-    if (a === 'apology') {
-      const sh = sheetFor('diwaniyas', false);
-      if (!sh) return { ok: false, error: 'notfound' };
-      const names = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues().map(x => String(x[0]).trim());
-      const want = String(req.name || '').trim();
-      let r = Number(req.rowNum);
+    return withLog({ ok: true, id: id }, 'تعديل', req.sheet, r, labelOf(req.sheet, v.row), before, v.row, ctx);
+  }
+  if (a === 'restore') {
+    const tr = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('المحذوفات');
+    const t = Number(req.trashRow);
+    if (!tr || !(t >= 2) || t > tr.getLastRow()) return { ok: false, error: 'changed' };
+    const rec = tr.getRange(t, 1, 1, 7).getValues()[0];
+    if (String(rec[0]) !== String(req.expect || '')) return { ok: false, error: 'changed' };
+    const key = String(rec[1]);
+    if (!sectionOf(key)) return { ok: false, error: 'section' };
+    let row;
+    try { row = JSON.parse(String(rec[5])); } catch (err) { return { ok: false, error: 'bad' }; }
+    row = row.slice(0, sectionOf(key).fields.length).map(String).map(x => neutralize(x, 'text'));
+    const sh = sheetFor(key, true);
+    ensureIds(key);
+    const c = idCol(sh, key, true);
+    let id = String(rec[6] || '').trim();
+    if (!isId(id) || rowOfId(sh, c, id)) id = newId();
+    const r = sh.getLastRow() + 1;
+    sh.getRange(r, 1, 1, row.length).setNumberFormat('@').setValues([row]);
+    sh.getRange(r, c).setNumberFormat('@').setValue(id);
+    tr.deleteRow(t);
+    publishFiles(row, true);
+    return withLog({ ok: true, row: r, id: id, key: key }, 'استرجاع', key, r, labelOf(key, row), null, row, ctx);
+  }
+  if (a === 'apology') {
+    const sh = sheetFor('diwaniyas', false);
+    if (!sh) return { ok: false, error: 'notfound' };
+    const names = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues().map(x => String(x[0]).trim());
+    const want = String(req.name || '').trim();
+    let r = 0;
+    if (req.id) { ensureIds('diwaniyas'); r = rowOfId(sh, idCol(sh, 'diwaniyas', false), String(req.id)); }
+    if (!r) {
+      r = Number(req.rowNum);
       if (!(r >= 2 && names[r - 2] === want)) {
         const hits = names.map((n, k) => n === want ? k : -1).filter(k => k >= 0);
         if (!hits.length) return { ok: false, error: 'notfound' };
         if (hits.length > 1) return { ok: false, error: 'ambiguous' };
         r = hits[0] + 2;
       }
-      const cell = sh.getRange(r, 10);
-      const beforeVal = cellText(cell.getValue());
-      let value = '';
-      if (req.mode === 'pause') value = 'متوقف';
-      else if (req.mode === 'date') {
-        const today = today_();
-        const old = String(beforeVal || '').split(/[،,;\s]+/).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= today);
-        const nd = normDate(req.date);
-        if (req.date && !nd) return { ok: false, error: 'invalid', field: 'التاريخ', reason: 'تاريخ غير صحيح' };
-        if (nd && old.indexOf(nd) < 0) old.push(nd);
-        value = old.sort().join('، ');
-      }
-      sh.getRange(r, 10, 1, 2).setNumberFormat('@').setValues([[value, req.mode === 'cancel' ? '' : neutralize(String(req.reason || '').slice(0, 200), 'text')]]);
-      return withLog({ ok: true, value: value, row: r }, req.mode === 'cancel' ? 'إلغاء اعتذار' : 'اعتذار', 'diwaniyas', r, want, [beforeVal], [value], ctx);
     }
-    return { ok: false, error: 'bad' };
-  } finally {
-    lock.releaseLock();
+    const cell = sh.getRange(r, 10);
+    const beforeVal = cellText(cell.getValue());
+    let value = '';
+    if (req.mode === 'pause') value = 'متوقف';
+    else if (req.mode === 'date') {
+      const today = today_();
+      const old = String(beforeVal || '').split(/[،,;\s]+/).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= today);
+      const nd = normDate(req.date);
+      if (req.date && !nd) return { ok: false, error: 'invalid', field: 'التاريخ', reason: 'تاريخ غير صحيح' };
+      if (nd && old.indexOf(nd) < 0) old.push(nd);
+      value = old.sort().join('، ');
+    }
+    sh.getRange(r, 10, 1, 2).setNumberFormat('@').setValues([[value, req.mode === 'cancel' ? '' : neutralize(String(req.reason || '').slice(0, 200), 'text')]]);
+    return withLog({ ok: true, value: value, row: r }, req.mode === 'cancel' ? 'إلغاء اعتذار' : 'اعتذار', 'diwaniyas', r, want, [beforeVal], [value], ctx);
   }
+  return { ok: false, error: 'bad' };
 }
+const TRASH_HEADERS = ['وقت الحذف', 'مفتاح القسم', 'القسم', 'رقم الصف الأصلي', 'السجل', 'البيانات', ID_HEADER];
 
 function labelOf(key, row) {
   const S = sectionOf(key);
@@ -695,11 +864,171 @@ function dailyBackup() {
   files.slice(BACKUP_KEEP).forEach(f => f.setTrashed(true));
   try { cleanupPendingUploads(); } catch (e) { logError('cleanupPendingUploads', e); }
   try { pruneSessions(); flushPendingLogs(); } catch (e) { logError('dailyMaintenance', e); }
+  try { const l = LockService.getScriptLock(); if (l.tryLock(10000)) { try { Object.keys(SECTIONS).forEach(ensureIds); } finally { l.releaseLock(); } } } catch (e) { logError('dailyIds', e); }
+  try { mediaBackup(); } catch (e) { logError('mediaBackup', e); }
 }
 function setupDailyBackup() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'dailyBackup').forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('dailyBackup').timeBased().everyDays(1).atHour(3).inTimezone(TZ).create();
   dailyBackup();
+}
+
+// ---------- نسخ الصور والفيديوهات ----------
+// كل ملف يستخدمه سجل يُنسخ مرة واحدة إلى «نسخ دواوين الوفرة الاحتياطية/الصور»، وورقة «نسخ الصور» تربط الأصل بنسخته وسجله.
+// MEDIA_BACKUP=off يوقفه. يتوقف تلقائياً إذا تجاوزت مساحة Drive المستخدمة 80%.
+const MEDIA_HEADERS = ['الوقت', 'الملف الأصلي', 'النسخة', 'القسم', 'المعرّف', 'اسم الملف'];
+function backupFolder_(sub) {
+  const it = DriveApp.getFoldersByName(BACKUP_FOLDER);
+  const root = it.hasNext() ? it.next() : DriveApp.createFolder(BACKUP_FOLDER);
+  if (!sub) return root;
+  const s = root.getFoldersByName(sub);
+  return s.hasNext() ? s.next() : root.createFolder(sub);
+}
+function mediaBackup(budgetMs) {
+  if (prop('MEDIA_BACKUP') === 'off') return { ok: true, skipped: 'off' };
+  const limit = DriveApp.getStorageLimit(), used = DriveApp.getStorageUsed();
+  if (limit > 0 && used / limit > 0.8) { logError('mediaBackup', 'مساحة Drive تجاوزت 80% (' + Math.round(used / limit * 100) + '%)، توقف نسخ الصور'); return { ok: false, skipped: 'storage' }; }
+  const man = adminSheet('نسخ الصور', MEDIA_HEADERS);
+  const done = {};
+  if (man.getLastRow() >= 2) man.getRange(2, 2, man.getLastRow() - 1, 1).getValues().forEach(r => { done[String(r[0])] = 1; });
+  const want = [];
+  Object.keys(SECTIONS).forEach(k => readRows(k).forEach(r => fileIdsIn(r.v).forEach(f => { if (!done[f]) { done[f] = 1; want.push({ f: f, k: k, id: r.id }); } })));
+  const folder = backupFolder_('الصور'), stop = Date.now() + (budgetMs || 240000), rows = [];
+  let copied = 0, failed = 0;
+  for (const w of want) {
+    if (Date.now() > stop) break;
+    try {
+      const src = DriveApp.getFileById(w.f);
+      const cp = src.makeCopy(src.getName(), folder);
+      rows.push([now_(), w.f, cp.getId(), nameFor(w.k) || w.k, w.id, src.getName()]);
+      copied++;
+    } catch (e) { failed++; logError('mediaBackup:' + w.f, e); }
+  }
+  if (rows.length) man.getRange(man.getLastRow() + 1, 1, rows.length, MEDIA_HEADERS.length).setNumberFormat('@').setValues(rows);
+  return { ok: true, copied: copied, failed: failed, remaining: want.length - copied - failed };
+}
+
+// ---------- النسخة الأسبوعية إلى البريد ----------
+// ملف Excel من الجدول كاملاً يصل إلى BACKUP_EMAIL (أو بريد صاحب المشروع)، فتبقى نسخة خارج حساب Google. EMAIL_BACKUP=off يوقفه.
+function weeklyEmailBackup() {
+  if (prop('EMAIL_BACKUP') === 'off') return { ok: true, skipped: 'off' };
+  const to = prop('BACKUP_EMAIL') || Session.getEffectiveUser().getEmail();
+  if (!to) { logError('weeklyEmailBackup', 'لا يوجد بريد للنسخة الأسبوعية'); return { ok: false }; }
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const r = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export?format=xlsx',
+    { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) { logError('weeklyEmailBackup', 'تصدير الجدول فشل: HTTP ' + r.getResponseCode()); return { ok: false }; }
+  const day = today_();
+  const blob = r.getBlob().setName('دواوين الوفرة - نسخة ' + day + '.xlsx');
+  const counts = Object.keys(SECTIONS).map(k => (nameFor(k) || k) + ': ' + readRows(k).length).join('\n');
+  MailApp.sendEmail({
+    to: to,
+    subject: 'نسخة احتياطية أسبوعية – دواوين الوفرة – ' + day,
+    body: 'مرفق نسخة كاملة من جدول دواوين الوفرة بتاريخ ' + day + '.\nاحتفظ بهذا البريد ولا تحذفه.\n\nعدد السجلات:\n' + counts +
+      '\n\nالصور محفوظة في Google Drive داخل مجلد «' + BACKUP_FOLDER + '/الصور».',
+    attachments: [blob]
+  });
+  console.log('أُرسلت النسخة الأسبوعية إلى ' + to);
+  return { ok: true, to: to };
+}
+// تشغّلها مرة واحدة: النسخة اليومية (الجدول + الصور) والأسبوعية (البريد يوم الجمعة)، ثم تجربة فورية للاثنتين
+function setupBackups() {
+  setupDailyBackup();
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'weeklyEmailBackup').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('weeklyEmailBackup').timeBased().onWeekDay(ScriptApp.WeekDay.FRIDAY).atHour(5).inTimezone(TZ).create();
+  weeklyEmailBackup();
+  console.log('النسخ الاحتياطي مفعّل: يومياً الساعة 3 فجراً، وبالبريد كل جمعة الساعة 5 فجراً');
+}
+
+// ---------- الاسترجاع من نسخة احتياطية ----------
+// ضع رابط النسخة في الخاصية RESTORE_FROM ثم شغّل restoreFromBackup. تُؤخذ نسخة من الوضع الحالي أولاً،
+// ثم تُستبدل أوراق الأقسام و«المحذوفات» و«الروابط القديمة» بما في النسخة، والقيم تبقى نصاً.
+function restoreFromBackup() {
+  const src = prop('RESTORE_FROM');
+  const m = src.match(/[-\w]{25,}/);
+  if (!m) { console.log('ضع رابط النسخة الاحتياطية في الخاصية RESTORE_FROM أولاً'); return { ok: false }; }
+  const from = SpreadsheetApp.openById(m[0]);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (from.getId() === ss.getId()) { console.log('هذا هو الجدول نفسه، اختر نسخة احتياطية'); return { ok: false }; }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    DriveApp.getFileById(ss.getId()).makeCopy('دواوين الوفرة - قبل الاسترجاع ' + now_().slice(0, 16), backupFolder_());
+    const names = Object.keys(SECTIONS).map(nameFor).filter(Boolean).concat(['المحذوفات', 'الروابط القديمة']);
+    const report = [];
+    names.forEach(name => {
+      const s = from.getSheetByName(name);
+      if (!s) return;
+      let d = ss.getSheetByName(name);
+      if (!d) { d = ss.insertSheet(name); d.setRightToLeft(true); }
+      const rows = s.getLastRow(), cols = s.getLastColumn();
+      d.clearContents();
+      if (rows && cols) {
+        const vals = s.getRange(1, 1, rows, cols).getValues().map(r => r.map(c => cellText(c)));
+        d.getRange(1, 1, rows, cols).setNumberFormat('@').setValues(vals);
+      }
+      report.push(name + ': ' + Math.max(rows - 1, 0));
+    });
+    console.log('تم الاسترجاع من «' + from.getName() + '»\n' + report.join('\n'));
+    PROPS.deleteProperty('RESTORE_FROM');
+    return { ok: true, report: report };
+  } finally { lock.releaseLock(); }
+}
+
+// ---------- نقل البيانات (المرحلة الثانية) ----------
+// migrateIdsDryRun: يعدّ فقط ولا يغيّر شيئاً. migrateIds: يضيف المعرّفات ويبني «الروابط القديمة». تشغيله مرة ثانية لا يغيّر شيئاً.
+function migrateIdsDryRun() { return migrate_(true); }
+function migrateIds() { return migrate_(false); }
+function migrate_(dry) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const lines = [], known = legacyLinks(), add = [];
+    let total = 0;
+    Object.keys(SECTIONS).forEach(k => {
+      const sh = sheetFor(k, false);
+      if (!sh || sh.getLastRow() < 2) { lines.push((nameFor(k) || k) + ': لا توجد سجلات'); return; }
+      const before = readRows(k);
+      const missing = before.filter(r => !isId(r.id)).length;
+      total += before.length;
+      if (!dry) ensureIds(k);
+      lines.push((nameFor(k) || k) + ': ' + before.length + ' سجل، بلا معرّف ' + missing);
+      const t = LINK_TYPES[k];
+      if (!t || dry) return;
+      readRows(k).forEach(r => {
+        const h = legacyKey(k, r.v);
+        if (h && !known[t + ':' + h]) { known[t + ':' + h] = r.id; add.push({ t: t, h: h, key: k, id: r.id }); }
+      });
+    });
+    if (!dry) addLegacyLinks(add);
+    const head = dry ? 'معاينة فقط، لم يتغير شيء.' : 'تم. روابط قديمة جديدة: ' + add.length;
+    console.log(head + '\nالمجموع: ' + total + ' سجل\n' + lines.join('\n'));
+    return { ok: true, total: total, links: add.length, lines: lines };
+  } finally { lock.releaseLock(); }
+}
+// يتأكد أن لكل سجل معرّفاً واحداً لا يتكرر، وأن كل رابط قديم يفتح سجلاً موجوداً، وأن رابط كل سجل الحالي يعمل
+function verifyIds() {
+  const problems = [], all = legacyLinks(), ids = {};
+  let total = 0;
+  Object.keys(SECTIONS).forEach(k => {
+    const rows = readRows(k), seen = {};
+    total += rows.length;
+    rows.forEach(r => {
+      if (!isId(r.id)) problems.push((nameFor(k) || k) + ' سطر ' + r.row + ': بلا معرّف');
+      else if (seen[r.id]) problems.push((nameFor(k) || k) + ' سطر ' + r.row + ': معرّف مكرر');
+      seen[r.id] = 1; ids[r.id] = k;
+      const t = LINK_TYPES[k], h = t && legacyKey(k, r.v);
+      if (h && !all[t + ':' + h]) problems.push((nameFor(k) || k) + ' سطر ' + r.row + ': رابطه القديم غير مسجّل');
+    });
+  });
+  const tr = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('المحذوفات');
+  const trashed = {};
+  if (tr && tr.getLastRow() >= 2 && tr.getLastColumn() >= 7) tr.getRange(2, 7, tr.getLastRow() - 1, 1).getValues().forEach(r => { trashed[String(r[0])] = 1; });
+  let orphan = 0;
+  Object.keys(all).forEach(h => { if (!ids[all[h]] && !trashed[all[h]]) orphan++; });
+  if (orphan) problems.push('روابط قديمة لسجلات لم تعد موجودة: ' + orphan + ' (طبيعي إذا حُذفت السجلات نهائياً)');
+  console.log(problems.length ? 'ملاحظات (' + problems.length + '):\n' + problems.slice(0, 50).join('\n') : 'سليم: ' + total + ' سجل، وكل المعرّفات فريدة، وكل الروابط القديمة مسجّلة');
+  return { ok: !problems.filter(p => p.indexOf('طبيعي') < 0).length, total: total, problems: problems };
 }
 
 // ---------- إعداد لمرة واحدة ----------
@@ -711,6 +1040,7 @@ function checkSetup() {
   if (prop('GATEWAY_SECRET') && prop('GATEWAY_SECRET').length < 32) missing.push('GATEWAY_SECRET (أقصر من 32 خانة)');
   console.log(missing.length ? 'ناقص: ' + missing.join('، ') : 'الإعداد مكتمل');
   console.log('الطريقة القديمة: ' + (prop('LEGACY_PIN') === 'off' ? 'مغلقة' : 'مفتوحة'));
+  console.log('بريد النسخة الأسبوعية: ' + (prop('BACKUP_EMAIL') || 'بريد صاحب المشروع'));
 }
 
 function authorizeDrive() { DriveApp.getRootFolder(); UrlFetchApp.fetch('https://www.google.com'); }

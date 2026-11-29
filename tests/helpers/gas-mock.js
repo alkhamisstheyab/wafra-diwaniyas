@@ -32,6 +32,7 @@ function makeSheet(name, rows) {
       const R = {
         setNumberFormat(f) { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) formats[(r + i) + ':' + (c + j)] = f; return R; },
         setFontWeight: () => R, setFontColor: () => R, setBackground: () => R,
+        protect: () => { const P = { setDescription: () => P, setWarningOnly: () => { sh.protected = (sh.protected || 0) + 1; return P; } }; return P; },
         getValues() { const o = []; for (let i = 0; i < nr; i++) { const row = []; for (let j = 0; j < nc; j++) { const v = (d[r - 1 + i] || [])[c - 1 + j]; row.push(v === undefined ? '' : v); } o.push(row); } return o; },
         getValue() { const v = (d[r - 1] || [])[c - 1]; return v === undefined ? '' : v; },
         setValues(v) {
@@ -44,6 +45,8 @@ function makeSheet(name, rows) {
       return R;
     },
     deleteRow(r) { d.splice(r - 1, 1); },
+    getMaxRows: () => Math.max(1000, d.length),
+    clearContents() { d.length = 0; },
     setRightToLeft(v) { sh.rtl = v; }, setFrozenRows() {}
   };
   return sh;
@@ -73,7 +76,8 @@ function makeDrive(clock) {
         const file = { id: fid, name: blob.name, type: blob.type, bytes: blob.bytes, parent: id, shared: false, trashed: false, created: clock.t,
           getId: () => fid, getParents: () => iter([folders[file.parent]]), moveTo(fo) { file.parent = fo.getId(); },
           setSharing(access) { file.shared = access === 'ANYONE_WITH_LINK'; }, getDateCreated: () => new Date(file.created), setTrashed(v) { file.trashed = v; },
-          makeCopy() {} };
+          getName: () => file.name,
+          makeCopy(nm, fo) { const c = folders[fo ? fo.getId() : id].createFile({ name: nm, type: file.type, bytes: file.bytes }); c.copyOf = fid; return c; } };
         files[fid] = file; return file;
       },
       getFiles: () => iter(Object.values(files).filter(x => x.parent === id && !x.trashed))
@@ -87,8 +91,13 @@ function makeDrive(clock) {
       Access: { ANYONE_WITH_LINK: 'ANYONE_WITH_LINK', PRIVATE: 'PRIVATE' }, Permission: { VIEW: 'VIEW', NONE: 'NONE' },
       getFoldersByName: nm => iter(Object.values(folders).filter(x => x.name === nm)),
       createFolder: nm => folder(nm, root.id),
-      getFileById: id => { if (!files[id]) throw new Error('No item with the given ID'); return files[id]; },
-      getRootFolder: () => root
+      getFileById: id => {
+        if (id === 'ss1') return { getId: () => 'ss1', getName: () => 'دواوين الوفرة', makeCopy: (nm, fo) => folders[fo.getId()].createFile({ name: nm, type: 'sheet', bytes: [] }) };
+        if (!files[id]) throw new Error('No item with the given ID'); return files[id];
+      },
+      getRootFolder: () => root,
+      storage: { used: 1e9, limit: 15e9 },
+      getStorageUsed() { return this.storage.used; }, getStorageLimit() { return this.storage.limit; }
     }
   };
 }
@@ -98,15 +107,19 @@ function loadGas(opts = {}) {
   const props = Object.assign({}, opts.props || {});
   const cache = {};
   const sheets = {};
-  Object.entries(opts.sheets || {}).forEach(([name, rows]) => { sheets[name] = makeSheet(name, rows); });
+  if (opts.shareSheets) Object.assign(sheets, opts.shareSheets);
+  else Object.entries(opts.sheets || {}).forEach(([name, rows]) => { sheets[name] = makeSheet(name, rows); });
   const drive = makeDrive(clock);
   const events = [];
   const failLogWrites = { n: 0 };
   const ss = {
     getSheetByName: n => sheets[n] || null,
     insertSheet: n => { if (failLogWrites.n && n === 'سجل العمليات') throw new Error('simulated'); return (sheets[n] = makeSheet(n, [])); },
-    getId: () => 'ss1'
+    getId: () => 'ss1', getName: () => 'دواوين الوفرة'
   };
+  const others = {};
+  const mails = [];
+  const triggers = [];
   const fmtParts = (date, tz) => {
     const p = {};
     new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
@@ -117,7 +130,9 @@ function loadGas(opts = {}) {
   const ctx = {
     console,
     Date: clock.Date, Math, JSON, String, Number, Object, Array, Error, RegExp, isNaN, parseInt, Intl,
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss, openById: id => { if (!others[id]) throw new Error('not found'); return others[id]; } },
+    MailApp: { sendEmail: o => { mails.push(o); } },
+    Session: { getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
     PropertiesService: { getScriptProperties: () => ({
       getProperty: k => (k in props ? props[k] : null),
       setProperty: (k, v) => { props[k] = String(v); },
@@ -149,15 +164,26 @@ function loadGas(opts = {}) {
     ContentService: { createTextOutput: t => ({ t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
     DriveApp: drive.api,
     UrlFetchApp: { fetch: opts.fetch || (() => { throw new Error('network disabled in tests'); }) },
-    ScriptApp: { getProjectTriggers: () => [], deleteTrigger() {}, newTrigger: () => ({ timeBased: () => ({ everyDays: () => ({ atHour: () => ({ inTimezone: () => ({ create() {} }) }) }) }) }) }
+    ScriptApp: {
+      WeekDay: { FRIDAY: 'FRIDAY' }, getOAuthToken: () => 'token',
+      getProjectTriggers: () => triggers.map(t => ({ getHandlerFunction: () => t.fn })), deleteTrigger() {},
+      newTrigger: fn => { const t = { fn }; const ch = { timeBased: () => ch, everyDays: n => { t.days = n; return ch; }, onWeekDay: d => { t.weekday = d; return ch; }, atHour: h => { t.hour = h; return ch; }, inTimezone: z => { t.tz = z; return ch; }, create: () => { triggers.push(t); } }; return ch; }
+    }
   };
   vm.createContext(ctx);
-  const code = fs.readFileSync(path.join(__dirname, '..', '..', 'apps-script', 'Code.gs'), 'utf8');
-  vm.runInContext(code + '\n;this.__api={doPost,doGet,validateRow,publicData,checkSession};', ctx, { filename: 'Code.gs' });
-  const api = ctx.__api;
+  const code = opts.code || fs.readFileSync(path.join(__dirname, '..', '..', 'apps-script', 'Code.gs'), 'utf8');
+  vm.runInContext(code, ctx, { filename: 'Code.gs' });
+  // top-level function declarations become properties of the context; older code simply lacks the newer ones
+  const api = {};
+  ['doPost', 'doGet', 'validateRow', 'publicData', 'checkSession', 'migrateIds', 'migrateIdsDryRun', 'verifyIds', 'ensureIds', 'mediaBackup',
+    'weeklyEmailBackup', 'setupBackups', 'restoreFromBackup', 'dailyBackup', 'legacyKey', 'adminData'].forEach(n => { if (typeof ctx[n] === 'function') api[n] = ctx[n]; });
+  // reuse another simulator's sheets (same objects), e.g. to run older code on data migrated by the new code
+
   const post = body => JSON.parse(api.doPost({ postData: { contents: JSON.stringify(body) } }).t);
   const get = params => JSON.parse(api.doGet({ parameter: params || {} }).t);
-  return { api, post, get, props, cache, sheets, drive, clock, events, failLogWrites, ctx };
+  // a second spreadsheet (a backup copy) that restoreFromBackup can read
+  const addSpreadsheet = (id, name, data) => { const sh = {}; Object.entries(data).forEach(([n, rows]) => { sh[n] = makeSheet(n, rows); }); others[id] = { getId: () => id, getName: () => name, getSheetByName: n => sh[n] || null }; return sh; };
+  return { api, post, get, props, cache, sheets, drive, clock, events, failLogWrites, ctx, mails, triggers, addSpreadsheet };
 }
 
 module.exports = { loadGas };
