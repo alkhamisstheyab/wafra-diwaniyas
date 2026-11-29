@@ -1,0 +1,97 @@
+نتائج اختبارات المرحلة الرابعة – 2026-11-29
+الفرع: main @ 9911443
+ok 1 - visitor: page loads from the gateway, old stored PIN is wiped, no CSP violations
+ok 2 - admin login uses an HttpOnly cookie; no secret is readable by the page
+ok 3 - wrong PIN message, then per-connection wait after repeated failures
+ok 4 - admin: add through the form (double-click saves once), delete, restore
+ok 5 - session expiry and logout return the page to visitor mode
+ok 6 - changing the PIN from the security panel logs every device out
+ok 7 - visitor requests need consent; every card has a report link
+ok 8 - outage: first visit explains the problem; a returning visitor sees the last public copy
+ok 9 - regression: deep links, Arabic search, Kuwait time for a visitor abroad
+ok 10 - layout from 320 to 1920 pixels: no horizontal scrolling
+ok 11 - share pages and image proxy through the browser
+ok 12 - stage 2: share links use the record id; an old link still opens its card
+ok 13 - stage 2: admin edit reaches the right record even when the page is out of date
+ok 14 - stage 2: a save whose answer is lost is retried once and stored once
+ok 15 - stage 3: a returning visitor sees the saved copy at once, even when the server is slow
+ok 16 - stage 3: no request leaves the site on load (fonts and photos are served from it)
+ok 17 - stage 3: the page does not jump while data arrives (layout shift under 0.1)
+ok 18 - stage 3: the installed app opens without a connection
+ok 19 - stage 3: a new version reaches the phone on the first visit after it is published
+ok 20 - stage 3: admin requests are never stored by the service worker
+ok 21 - stage 3: the emergency switch removes the service worker and its files from every phone
+ok 22 - stage 3/4: every script and app.css carry the version of their own content (npm run stamp was run)
+ok 23 - stage 3: robots.txt is a real robots file
+ok 24 - stage 4: one search box finds results in every section and opens the right one
+ok 25 - stage 4: readable text and comfortable buttons on a phone
+ok 26 - stage 4: reading an image fills the form and frames the fields the reader was unsure of
+ok 27 - login sets a HttpOnly, Secure, SameSite=Strict host cookie; no token in the body
+ok 28 - wrong PIN gets 401 and no cookie; repeated failures from one address get 429
+ok 29 - a forged X-Forwarded-For does not change the rate-limit identity
+ok 30 - CSRF: writes without the custom header, from another origin, or cross-site are refused
+ok 31 - admin actions need the session cookie and work with it
+ok 32 - logout clears the cookie and the old session no longer works
+ok 33 - changing the PIN logs out every device
+ok 34 - public endpoint: filtered data, no row numbers, security headers, no caching of private data
+ok 35 - missing configuration gives an error reference, not internal details
+ok 36 - oversized request bodies are refused before reaching the server
+ok 37 - share page ignores injected ids and contains no script
+ok 38 - image proxy serves only photos of published records
+ok 39 - gateway secret is required for every gateway operation
+ok 40 - login with correct PIN issues a session; wrong PIN does not
+ok 41 - rate limit is per address: an attacker does not lock out the admin
+ok 42 - backoff starts after 5 failures and expires with time
+ok 43 - login counts attempts under the script lock (no concurrent bypass)
+ok 44 - sessions expire after 12 idle hours and after 7 days at most
+ok 45 - logout ends one session; changing the PIN ends all sessions
+ok 46 - admin operations require a valid session
+ok 47 - legacy PIN path works during transition and is closed by LEGACY_PIN=off
+ok 48 - the browser cannot choose sheet names or headers
+ok 49 - schema validation rejects invalid data with a clear field and reason
+ok 50 - Arabic digits and +965 numbers are accepted and stored as text
+ok 51 - spreadsheet formula injection is neutralised
+ok 52 - editing an old record keeps unchanged legacy values that would fail today
+ok 53 - update and delete refuse when the row changed (stale row number)
+ok 54 - delete moves the row to trash, restore puts the same row back, both are logged
+ok 55 - apology goes to the right diwan when names repeat
+ok 56 - a failed log write is kept for reconciliation and reported, not ignored
+ok 57 - internal errors return a reference, never details
+ok 58 - public data: approved columns only, no row numbers, no expired items, no admin sheets
+ok 59 - public data respects Kuwait time near midnight
+ok 60 - direct doGet returns filtered public data once the legacy path is closed
+ok 61 - uploads: only real images/videos, size limits, private until the record is saved
+ok 62 - image reading rejects wrong types and oversized images before calling Gemini
+ok 63 - Gemini failure is reported without breaking anything
+ok 64 - deleting a record makes its photo private unless another record uses it; restore shares it again
+ok 65 - dry run counts and changes nothing
+ok 66 - migration gives every record one unique id, changes no other cell, and is safe to run twice
+ok 67 - server old-link keys match app.js exactly, including Arabic digits and day-first dates
+ok 68 - every old share link still opens its record; duplicate names keep the old behaviour (first one)
+ok 69 - an old link keeps working after the name and date are corrected
+ok 70 - edits by id reach the right record after rows are deleted or the sheet is sorted
+ok 71 - older app versions still edit by row number, until ROWNUM_EDITS=off
+ok 72 - the same save sent twice (retry after a timeout) is stored once
+ok 73 - delete keeps the id in the trash and restore brings the record back with the same id
+ok 74 - rows added by hand without an id get one on the next admin load
+ok 75 - public data carries ids but no row numbers, and old links only for published records
+ok 76 - stage 1 code still works on a migrated sheet (rollback is safe)
+ok 77 - media backup copies each used file once and skips when Drive is nearly full
+ok 78 - weekly email sends the whole spreadsheet as Excel to BACKUP_EMAIL
+ok 79 - setupBackups schedules daily and Friday backups
+ok 80 - restore from a backup copy brings the data back as text and keeps a copy of the current state first
+ok 81 - a record added after the migration and shared by an older app version keeps its link when edited
+ok 82 - with KV a visitor is answered from the saved copy at once, and the copy refreshes in the background
+ok 83 - KV is written only when the data changes (the daily free allowance is never at risk)
+ok 84 - when Apps Script is down, the KV copy is served and marked as old
+ok 85 - without KV everything works as before (Apps Script on every visit)
+ok 86 - a save from the admin panel refreshes the public copy at once
+ok 87 - the request carries a strict schema for every field the app uses
+ok 88 - a good answer passes through, with dates in Latin digits and the unsure fields kept
+ok 89 - anything outside the schema is dropped: unknown keys, wrong types, bad dates, unknown sections
+ok 90 - very long text is cut, so a strange answer cannot flood the form
+ok 91 - an answer that is not JSON gives a clear error, not a half-filled form
+ok 92 - a model that refuses the schema is asked again without it, and the answer is still cleaned
+# tests 92
+# pass 92
+# fail 0
