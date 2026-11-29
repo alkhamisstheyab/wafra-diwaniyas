@@ -1,5 +1,5 @@
 // Finds the record a share link points to. Links made since stage 2 carry the record's fixed id (10 characters).
-// Older links are a hash of the name and date, made exactly as app.js made them; they resolve through the
+// Older links are a hash of the name and date, made exactly as the page made them (js/01-core.js, js/02-share.js); they resolve through the
 // "links" map the server builds (so they survive later edits), and otherwise by hashing the current rows.
 export function evKey(start, person) {
   const t = String(start || "") + "|" + String(person || "").trim();
@@ -9,7 +9,7 @@ export function evKey(start, person) {
 }
 const pad = n => String(n).padStart(2, "0");
 const toLatin = s => String(s || "").replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
-// same as normDate in app.js
+// same as normDate in js/01-core.js
 export function appDate(s) {
   s = toLatin(s).trim();
   let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/); if (m) return m[1] + "-" + pad(m[2]) + "-" + pad(m[3]);

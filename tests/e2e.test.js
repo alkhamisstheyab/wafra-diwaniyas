@@ -1,4 +1,4 @@
-// End-to-end tests in Chromium: the real page (index.html + app.js + _headers CSP),
+// End-to-end tests in Chromium: the real page (index.html + js/*.js + app.css + _headers CSP),
 // the real Cloudflare Functions (middleware, gateway, share pages, image proxy) and the
 // simulated Apps Script server. Nothing reaches Google; every check is an assertion.
 'use strict';
@@ -493,13 +493,14 @@ test('stage 3: the emergency switch removes the service worker and its files fro
   await browser.close();
 });
 
-test('stage 3: app.js and app.css carry the version of their own content (npm run stamp was run)', () => {
-  const { version, versions } = require('../tools/stamp.js');
+test('stage 3/4: every script and app.css carry the version of their own content (npm run stamp was run)', () => {
+  const { version, scripts, css, block } = require('../tools/stamp.js');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(html.includes('<script src="/app.js?v=' + versions.js + '"></script>'));
-  assert.ok(html.includes('<link rel="stylesheet" href="/app.css?v=' + versions.css + '">'));
+  assert.equal(scripts.length, fs.readdirSync(path.join(ROOT, 'js')).length, 'every file in js/ is loaded');
+  assert.ok(html.includes(block), 'index.html loads every script, in order, with its version');
+  assert.ok(html.includes('<link rel="stylesheet" href="' + css + '">'));
   assert.ok(sw.includes('const VERSION = "' + version + '";'));
-  assert.ok(sw.includes('const ASSETS = { js: "' + versions.js + '", css: "' + versions.css + '" };'));
+  assert.ok(sw.includes('const ASSETS = ' + JSON.stringify([css].concat(scripts)) + ';'));
 });
 
 test('stage 3: robots.txt is a real robots file', async () => {

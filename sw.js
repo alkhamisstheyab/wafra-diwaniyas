@@ -1,21 +1,21 @@
 // Service worker: the installed app opens without a connection, and updates still reach everyone on the first
 // visit after they are published.
-//   - the page and app.js come from the network first; the saved copy is used only when the network fails or takes
+//   - the page and its scripts come from the network first; the saved copy is used only when the network fails or takes
 //     more than 3 seconds;
-//   - versioned files (app.js?v=…, app.css?v=…, fonts, icons) are kept and served from the phone;
+//   - versioned files (js/*.js?v=…, app.css?v=…, fonts, icons) are kept and served from the phone;
 //   - photos are kept (the last 120) for offline viewing;
 //   - nothing under /api/ is ever stored here (admin data and sessions never touch the phone's storage; the public
-//     copy for offline use is kept by app.js).
+//     copy for offline use is kept by js/15-start.js).
 // Emergency switch: set KILL = true and publish. Every phone then removes this worker and its saved files on its
 // next visit, and the site works exactly as it did without it. Phones look again a week later; set KILL back to
 // false (with the fix) to turn the offline app on again.
 const KILL = false;
-const ASSETS = { js: "e00fad9028", css: "837145cbf7" };
-const VERSION = "dac4beec46";
+const ASSETS = ["/app.css?v=837145cbf7","/js/01-core.js?v=ffb8fae197","/js/02-share.js?v=a291fedba3","/js/03-events.js?v=2db0b46eca","/js/04-diwaniyas.js?v=30812e57d8","/js/05-forms.js?v=6e8c627f7b","/js/06-admin.js?v=787d956403","/js/07-directories.js?v=65f0b1044f","/js/08-ads.js?v=c65de38e2d","/js/09-services.js?v=583a68b109","/js/10-read-image.js?v=1de4c73145","/js/11-greetings.js?v=edc555c0a6","/js/12-apology.js?v=d3119a356d","/js/13-paste.js?v=73a522b4d7","/js/14-tabs.js?v=6d2833ed32","/js/15-start.js?v=83f9c9685c"];
+const VERSION = "73df0725a2";
 const SHELL = "wafra-shell-" + VERSION;
 const IMAGES = "wafra-img-v1";
-const PRECACHE = ["/", "/app.js?v=" + ASSETS.js, "/app.css?v=" + ASSETS.css, "/manifest.webmanifest", "/icon-192.png", "/icon-180.png", "/favicon.png",
-  "/fonts/plex-arabic-400.woff2", "/fonts/plex-arabic-500.woff2", "/fonts/plex-arabic-600.woff2", "/fonts/reem-kufi-500.woff2", "/fonts/reem-kufi-700.woff2"];
+const PRECACHE = ["/"].concat(ASSETS, ["/manifest.webmanifest", "/icon-192.png", "/icon-180.png", "/favicon.png",
+  "/fonts/plex-arabic-400.woff2", "/fonts/plex-arabic-500.woff2", "/fonts/plex-arabic-600.woff2", "/fonts/reem-kufi-500.woff2", "/fonts/reem-kufi-700.woff2"]);
 
 self.addEventListener("install", e => {
   if (KILL) { self.skipWaiting(); return; }
@@ -27,7 +27,7 @@ self.addEventListener("activate", e => {
     const keys = await caches.keys();
     if (KILL) {
       await Promise.all(keys.filter(k => k.startsWith("wafra-")).map(k => caches.delete(k)));
-      // tells app.js not to register a worker again for a week (it then checks whether the switch is still on)
+      // tells js/15-start.js not to register a worker again for a week (it then checks whether the switch is still on)
       await (await caches.open("wafra-sw-off")).put("/sw-off", new Response(String(Date.now())));
       await self.registration.unregister();
       const list = await self.clients.matchAll({ type: "window" });
@@ -78,5 +78,5 @@ self.addEventListener("fetch", e => {
     return e.respondWith(networkFirst(req, "/"));
   }
   if (p === "/img") return e.respondWith(cacheFirst(req, IMAGES));
-  if (((p === "/app.js" || p === "/app.css") && url.searchParams.get("v")) || p.startsWith("/fonts/") || /^\/(icon-\d+|favicon)\.png$/.test(p) || p === "/manifest.webmanifest") return e.respondWith(cacheFirst(req, SHELL));
+  if (((p.startsWith("/js/") || p === "/app.css") && url.searchParams.get("v")) || p.startsWith("/fonts/") || /^\/(icon-\d+|favicon)\.png$/.test(p) || p === "/manifest.webmanifest") return e.respondWith(cacheFirst(req, SHELL));
 });

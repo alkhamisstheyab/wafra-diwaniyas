@@ -37,8 +37,9 @@ const idColOf = sh => sh.d[0].indexOf('المعرّف');
 const copyData = sh => sh.d.map(r => r.slice());
 const links = () => import(path.join(__dirname, '..', 'functions', '_lib', 'links.js'));
 
-// The share link exactly as app.js builds it, taken from app.js itself
-const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+// The share link exactly as the page builds it, taken from the page's own scripts (js/*.js)
+const JS = path.join(__dirname, '..', 'js');
+const appSrc = fs.readdirSync(JS).sort().map(f => fs.readFileSync(path.join(JS, f), 'utf8')).join('\n');
 const pick = re => appSrc.match(re)[0];
 const appFns = new Function(
   pick(/const toLatin=s=>[^\n]*/) + '\nconst pad=n=>String(n).padStart(2,"0");\n' + pick(/function normDate\(s\)\{[\s\S]*?return""\}/) + '\n' + pick(/function evKey\(start,person\)\{[^\n]*/) +
