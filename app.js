@@ -943,6 +943,9 @@ sessionCheck().then(()=>{try{localStorage.setItem("wafra-was-admin",admin.on?"1"
   .catch(()=>setNote("تعذّر تحميل البيانات حالياً، حاول لاحقاً."))
   .finally(()=>{markLoaded();focusEv();adminChecks()}); /* the cards were rebuilt: mark the linked one again */
 /* the installed app opens without a connection; updates still arrive on the first visit after they are published */
-if("serviceWorker" in navigator&&location.protocol==="https:")window.addEventListener("load",()=>{navigator.serviceWorker.register("/sw.js").catch(()=>{})});
+if("serviceWorker" in navigator&&location.protocol==="https:")window.addEventListener("load",async()=>{try{
+  /* after the emergency switch in sw.js, wait a week before looking again */
+  const off=await caches.match("/sw-off",{cacheName:"wafra-sw-off"});if(off&&Date.now()-Number(await off.text())<7*864e5)return;if(off)await caches.delete("wafra-sw-off");
+  await navigator.serviceWorker.register("/sw.js")}catch(e){}});
 setInterval(()=>{renderEvents();renderAds();renderPrayer()},60000);renderPrayer();
 })();

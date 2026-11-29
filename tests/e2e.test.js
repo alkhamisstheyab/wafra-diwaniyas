@@ -475,21 +475,20 @@ test('stage 3: admin requests are never stored by the service worker', async () 
 });
 
 test('stage 3: the emergency switch removes the service worker and its files from every phone', async () => {
-  // Browsers fetch sw.js afresh on every visit (it is never cached: checked below) and install it when its bytes
-  // change. The test browser cannot intercept that update request, so the switched-off worker is installed directly
-  // over the old one, which is what the browser does on the next visit.
+  // Browsers fetch sw.js afresh on every visit (it is never cached: checked here) and install it when its bytes
+  // change. The test browser cannot serve that update request, so this test starts from a phone that already holds
+  // the saved files and receives the switched-off sw.js, which is exactly the state after the browser's update.
   assert.match(fs.readFileSync(path.join(ROOT, '_headers'), 'utf8'), /^\/sw\.js\n {2}Cache-Control: no-cache$/m);
   const G = makeServer();
-  const { browser, page } = await newPage(G);
-  await open(page);
-  await swReady(page);
-  assert.ok((await page.evaluate(async () => (await caches.keys()).filter(k => k.startsWith('wafra-')))).length > 0);
   G.files = { '/sw.js': { type: 'text/javascript', body: fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').replace('const KILL = false;', 'const KILL = true;') } };
-  await page.evaluate(async () => { const old = await navigator.serviceWorker.getRegistration(); await old.unregister(); await navigator.serviceWorker.register('/sw.js'); });
+  const { browser, page, ctx } = await newPage(G);
+  await ctx.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); caches.open('wafra-shell-old').then(c => c.put('/', new Response('old page'))); caches.open('wafra-img-v1').then(c => c.put('/img?id=x', new Response('photo'))); } });
+  await open(page);
   await page.waitForTimeout(2500);
-  await page.reload(); await page.waitForTimeout(800);
-  assert.equal(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), 0);
-  assert.deepEqual(await page.evaluate(async () => (await caches.keys()).filter(k => k.startsWith('wafra-'))), []);
+  await page.reload(); await page.waitForTimeout(1500);
+  assert.deepEqual(await page.evaluate(async () => (await caches.keys()).filter(k => k.startsWith('wafra-'))), ['wafra-sw-off'], 'the saved files are gone; only the small marker is left');
+  assert.equal(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), 0, 'the worker removed itself and is not registered again');
+  assert.equal(await page.evaluate(() => navigator.serviceWorker.controller), null);
   assert.ok((await page.innerText('#view-events')).includes('محمد سالم'), 'the site still works');
   await browser.close();
 });

@@ -7,9 +7,10 @@
 //   - nothing under /api/ is ever stored here (admin data and sessions never touch the phone's storage; the public
 //     copy for offline use is kept by app.js).
 // Emergency switch: set KILL = true and publish. Every phone then removes this worker and its saved files on its
-// next visit, and the site works exactly as it did without it.
+// next visit, and the site works exactly as it did without it. Phones look again a week later; set KILL back to
+// false (with the fix) to turn the offline app on again.
 const KILL = false;
-const VERSION = "7c0348f642";
+const VERSION = "d73f2058cc";
 const SHELL = "wafra-shell-" + VERSION;
 const IMAGES = "wafra-img-v1";
 const PRECACHE = ["/", "/app.js?v=" + VERSION, "/manifest.webmanifest", "/icon-192.png", "/icon-180.png", "/favicon.png",
@@ -25,12 +26,14 @@ self.addEventListener("activate", e => {
     const keys = await caches.keys();
     if (KILL) {
       await Promise.all(keys.filter(k => k.startsWith("wafra-")).map(k => caches.delete(k)));
+      // tells app.js not to register a worker again for a week (it then checks whether the switch is still on)
+      await (await caches.open("wafra-sw-off")).put("/sw-off", new Response(String(Date.now())));
       await self.registration.unregister();
       const list = await self.clients.matchAll({ type: "window" });
       list.forEach(c => c.navigate(c.url));
       return;
     }
-    await Promise.all(keys.filter(k => k.startsWith("wafra-shell-") && k !== SHELL).map(k => caches.delete(k)));
+    await Promise.all(keys.filter(k => (k.startsWith("wafra-shell-") && k !== SHELL) || k === "wafra-sw-off").map(k => caches.delete(k)));
     await self.clients.claim();
   })());
 });
