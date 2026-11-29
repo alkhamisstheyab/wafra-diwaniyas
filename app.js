@@ -86,7 +86,8 @@ function parseDays(t){t=normAr(t);if(/يومي|كل الايام|طوال الا
 /* ---------- announcement ---------- */
 /* stable short key per event, shared with functions/e/[id].js */
 function evKey(start,person){const t=String(start||"")+"|"+String(person||"").trim();let h=2166136261;for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return h.toString(36)}
-const SITE="https://wafra-diwaniyas.pages.dev";
+/* share links point to the official site; a preview copy (branch.wafra-diwaniyas.pages.dev) links to itself so it can be tested */
+const SITE=/\.wafra-diwaniyas\.pages\.dev$/.test(location.hostname)?location.origin:"https://wafra-diwaniyas.pages.dev";
 const evLink=ev=>SITE+"/e/"+(ev._id||evKey(ev.startDate,ev.person));
 function driveId(u){const m=String(u||"").match(/(?:\/file\/d\/|[?&]id=)([\w-]{20,})/);return m?m[1]:null}
 const dwKey=d=>evKey("dw",d.name);
