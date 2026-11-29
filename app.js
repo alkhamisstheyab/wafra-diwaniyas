@@ -59,12 +59,14 @@ let toastT;function toast(msg){const t=$("#toast");t.textContent=msg;t.hidden=fa
 async function copy(text,btn){try{await navigator.clipboard.writeText(text);toast("تم النسخ")}catch(e){const ta=el("textarea",{class:"search",readonly:""});ta.value=text;ta.style.minHeight="120px";btn.closest(".actions").after(ta);ta.select();toast("حدّد النص وانسخه يدوياً")}}
 function imgUrl(u){u=(u||"").trim();if(!/^https:\/\//i.test(u))return null;
   const m=u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)([\w-]{20,})/)||u.match(/[?&]id=([\w-]{20,})/);
-  if(m&&/google\.com/.test(u))return"https://drive.google.com/thumbnail?id="+m[1]+"&sz=w1200";return u}
-function photoEl(u,alt){const src=imgUrl(u);if(!src)return null;const im=el("img",{class:"photo",src,alt,loading:"lazy",referrerpolicy:"no-referrer",role:"button",tabindex:"0","aria-label":"تكبير الصورة"});
-  im.addEventListener("error",()=>im.remove());const open=()=>openPhoto(u,alt);im.addEventListener("click",open);im.addEventListener("keydown",e=>{if(e.key==="Enter")open()});return im}
-function logoEl(d){const src=imgUrl(d.logo);if(!src)return null;const im=el("img",{class:"dlogo",src,alt:"شعار "+d.name,loading:"lazy",referrerpolicy:"no-referrer"});
-  im.addEventListener("error",()=>im.remove());im.addEventListener("click",()=>openPhoto(d.logo,d.name));return im}
-function openPhoto(u,alt){const big=(imgUrl(u)||"").replace(/sz=w\d+/,"sz=w2400");const box=$("#lightbox");$("#lbImg").src=big;$("#lbImg").alt=alt||"";
+  if(m&&/google\.com/.test(u))return"/img?id="+m[1]+"&w=640";return u}
+/* the proxy serves published photos only, sized and cached at the edge; anything else falls back to Google once */
+function imgFallback(im,u){im.addEventListener("error",()=>{const m=String(im.src).match(/\/img\?id=([\w-]{20,})/);if(m&&!im.dataset.fb){im.dataset.fb="1";im.src="https://drive.google.com/thumbnail?id="+m[1]+"&sz=w640"}else im.remove()})}
+function photoEl(u,alt){const src=imgUrl(u);if(!src)return null;const im=el("img",{class:"photo",src,alt,loading:"lazy",decoding:"async",width:"640",height:"480",referrerpolicy:"no-referrer",role:"button",tabindex:"0","aria-label":"تكبير الصورة"});
+  imgFallback(im,u);const open=()=>openPhoto(u,alt);im.addEventListener("click",open);im.addEventListener("keydown",e=>{if(e.key==="Enter")open()});return im}
+function logoEl(d){const src=imgUrl(d.logo);if(!src)return null;const im=el("img",{class:"dlogo",src:src.replace(/&w=\d+$/,"&w=160"),alt:"شعار "+d.name,loading:"lazy",decoding:"async",width:"52",height:"52",referrerpolicy:"no-referrer"});
+  imgFallback(im,d.logo);im.addEventListener("click",()=>openPhoto(d.logo,d.name));return im}
+function openPhoto(u,alt){const big=(imgUrl(u)||"").replace(/&w=\d+$/,"&w=1600");const box=$("#lightbox");$("#lbImg").src=big;$("#lbImg").alt=alt||"";
   const orig=/drive\.google\.com/.test(u)?u:big;$("#lbOpen").href=orig;box.hidden=false}
 function closePhoto(){$("#lightbox").hidden=true;$("#lbImg").src=""}
 const safeUrl=u=>/^https:\/\//i.test(u||"")?u:null;
@@ -908,13 +910,14 @@ async function sessionCheck(){try{const r=await fetch("/api/session",{credential
 const toRows=list=>(list||[]).map(x=>{const r=(x.v||[]).map(v=>String(v==null?"":v).trim());r._row=x.row;r._id=x.id||"";return r}).filter(r=>r.some(Boolean));
 const splitData=j=>({diw:toRows(j.diwaniyas),ev:toRows(j.events),ads:toRows(j.ads),sv:toRows(j.services),dirs:Object.fromEntries(Object.keys(DIRS).map(k=>[k,toRows(j[k])])),at:j.at,stale:j.stale});
 /* visitors read the filtered public copy through the gateway; admins read the full sheet with row numbers */
-async function loadLive(){const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),20000);
-  try{if(admin.on)return splitData(await api({action:"data"}));
-    let q="?t="+Date.now()+"&hit=1";try{if(!localStorage.getItem("wafra-seen")){q+="&nv=1";localStorage.setItem("wafra-seen","1")}}catch(x){}
+async function fetchPublic(){const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),20000);
+  try{let q="?t="+Date.now();let wasAdmin=false;try{wasAdmin=localStorage.getItem("wafra-was-admin")==="1"}catch(x){}if(!wasAdmin)q+="&hit=1";try{if(!localStorage.getItem("wafra-seen")){q+="&nv=1";localStorage.setItem("wafra-seen","1")}}catch(x){}
     const r=await fetch("/api/public"+q,{signal:ctl.signal,credentials:"same-origin"});const j=await r.json();if(!j.ok)throw new Error(j.error||"bad");
     /* only public data is kept on the device, to show something if the server is unreachable next time */
     try{localStorage.setItem("wafra-public-cache",JSON.stringify(j))}catch(x){}
     return splitData(j)}finally{clearTimeout(t)}}
+/* visitors use the public copy requested at start-up (in parallel with the session check); admins read the full sheet */
+async function loadLive(pubP){if(admin.on)return splitData(await api({action:"data"}));return pubP||fetchPublic()}
 function cachedPublic(){let j=null;try{j=JSON.parse(localStorage.getItem("wafra-public-cache")||"null")}catch(e){}if(!j||!j.ok)throw new Error("nocache");return splitData(j)}
 function useRows(diwRows,evRows){state.diw=diwRows.map(rowToDiw).filter(d=>d.name);
   const bad=[];state.events=evRows.map(r=>{const e=rowToEvent(r);if(!(e.person&&e.startDate))bad.push(e);return e}).filter(e=>e.person&&e.startDate);
@@ -928,9 +931,18 @@ function adminChecks(){if(!admin.on||!state.badRows||!state.badRows.length)retur
 /* the sheet can be slow to wake up: give it a second try before using the backup copy */
 const slowNote=setTimeout(()=>{if(!state.loaded.e)toast("جارٍ تحميل البيانات…")},4000);
 const applyData=(d,src)=>{clearTimeout(slowNote);state.src=src;useRows(d.diw,d.ev);useAds(d.ads);useSv(d.sv);Object.keys(DIRS).forEach(k=>{state["dir_"+k]=(d.dirs[k]||[]).map(r=>rowToDir(k,r)).filter(x=>x[DIRS[k].fields[0].k])})};
-sessionCheck().then(()=>loadLive()).catch(e=>{if(e&&e.code==="auth"){admin.on=false;applyAdmin()}return loadLive()}).then(d=>{applyData(d,"live");if(d.stale)setNote("تعرض هذه الصفحة آخر نسخة محفوظة لدى الخادم، وقد لا تشمل آخر التحديثات.")})
+const markLoaded=()=>{state.loaded.d=state.loaded.e=state.loaded.a=state.loaded.v=true;renderAll()};
+/* 1. show the copy saved on this phone at once; 2. fetch the fresh copy and the session together; 3. replace quietly */
+try{const d=cachedPublic();applyData(d,"cache");markLoaded();focusEv();
+  const age=d.at?Date.now()-Date.parse(d.at.replace(" ","T")+"+03:00"):0;if(age>12*3600e3)setNote("جارٍ تحديث البيانات…")}catch(e){}
+const pubP=fetchPublic();pubP.catch(()=>{});
+sessionCheck().then(()=>{try{localStorage.setItem("wafra-was-admin",admin.on?"1":"0")}catch(x){}return loadLive(pubP)})
+  .catch(e=>{if(e&&e.code==="auth"){admin.on=false;applyAdmin()}return loadLive(pubP)})
+  .then(d=>{applyData(d,"live");setNote(d.stale?"تعرض هذه الصفحة آخر نسخة محفوظة لدى الخادم، وقد لا تشمل آخر التحديثات.":"")})
   .catch(()=>{const d=cachedPublic();applyData(d,"cache");setNote("تعذّر الاتصال الآن، فتعرض الصفحة آخر نسخة حُفظت على جهازك"+(d.at?" ("+d.at.slice(0,16)+")":"")+". اسحب للأسفل للمحاولة مرة أخرى.")})
   .catch(()=>setNote("تعذّر تحميل البيانات حالياً، حاول لاحقاً."))
-  .finally(()=>{state.loaded.d=state.loaded.e=state.loaded.a=state.loaded.v=true;renderAll();focusEv();adminChecks()});
+  .finally(()=>{markLoaded();focusEv();adminChecks()}); /* the cards were rebuilt: mark the linked one again */
+/* the installed app opens without a connection; updates still arrive on the first visit after they are published */
+if("serviceWorker" in navigator&&location.protocol==="https:")window.addEventListener("load",()=>{navigator.serviceWorker.register("/sw.js").catch(()=>{})});
 setInterval(()=>{renderEvents();renderAds();renderPrayer()},60000);renderPrayer();
 })();

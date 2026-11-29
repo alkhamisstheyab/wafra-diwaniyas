@@ -21,37 +21,70 @@ export async function gas(env, body, timeoutMs = 25000) {
   }
 }
 
-// Public data with best-effort caching: the edge cache (works on custom domains) and,
-// when a KV namespace is bound as PUBLIC_KV, a durable "last good" copy for outages.
+// Public data, fastest first:
+//   1. the edge cache (60 s, per Cloudflare location);
+//   2. when a KV namespace is bound as PUBLIC_KV: the last copy, returned at once, and refreshed from Apps Script
+//      in the background when older than a minute. KV is written only when the data actually changed, so the free
+//      daily write allowance is never at risk;
+//   3. Apps Script itself.
+// Without PUBLIC_KV everything still works, a first visit simply waits for Apps Script.
 const FRESH_SECONDS = 60;
+const KV_KEY = "public-v2";
+const EDGE_KEY = "https://cache.wafra.internal/public-v2";
+const MAX_SERVE_OLD_MS = 24 * 3600e3; // never answer a visitor with a copy older than a day while Apps Script is reachable
+
+// The "at" timestamp changes on every read, so it is left out when comparing two copies
+const sameData = (a, b) => { try { const x = JSON.parse(a), y = JSON.parse(b); delete x.at; delete y.at; return JSON.stringify(x) === JSON.stringify(y); } catch (e) { return false; } };
+
+async function edgePut(cache, body) {
+  if (cache) await cache.put(EDGE_KEY, new Response(body, { headers: { "content-type": "application/json", "cache-control": "public, max-age=" + FRESH_SECONDS } }));
+}
+
+// Reads Apps Script and stores the result. Returns the data.
+export async function refreshPublic(env) {
+  const data = await gas(env, { op: "public" }, 12000);
+  if (!data || !data.ok) throw new Error("public read failed: " + (data && data.error));
+  const body = JSON.stringify(data);
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  await edgePut(cache, body);
+  if (env.PUBLIC_KV) {
+    const prev = await env.PUBLIC_KV.get(KV_KEY, "json");
+    if (!prev || !sameData(prev.body, body)) await env.PUBLIC_KV.put(KV_KEY, JSON.stringify({ at: Date.now(), body }));
+    else if (Date.now() - prev.at > 6 * 3600e3) await env.PUBLIC_KV.put(KV_KEY, JSON.stringify({ at: Date.now(), body })); // a few writes a day at most
+  }
+  return data;
+}
+
 export async function getPublic(env, ctx, { fresh = true } = {}) {
   const cache = typeof caches !== "undefined" ? caches.default : null;
-  const key = "https://cache.wafra.internal/public-v1";
   if (fresh && cache) {
-    const hit = await cache.match(key);
+    const hit = await cache.match(EDGE_KEY);
     if (hit) return await hit.json();
   }
+  const later = p => { p = p.catch(() => {}); if (ctx && ctx.waitUntil) ctx.waitUntil(p); return p; };
+  if (fresh && env.PUBLIC_KV) {
+    const kv = await env.PUBLIC_KV.get(KV_KEY, "json");
+    if (kv && Date.now() - kv.at < MAX_SERVE_OLD_MS) {
+      // answer now; check Apps Script in the background (the edge copy stops repeated checks for a minute)
+      if (cache) await edgePut(cache, kv.body);
+      later(refreshPublic(env));
+      return JSON.parse(kv.body);
+    }
+  }
   try {
-    const data = await gas(env, { op: "public" }, 12000);
-    if (!data || !data.ok) throw new Error("public read failed: " + (data && data.error));
-    const body = JSON.stringify(data);
-    const store = async () => {
-      if (cache) await cache.put(key, new Response(body, { headers: { "content-type": "application/json", "cache-control": "public, max-age=" + FRESH_SECONDS } }));
-      if (env.PUBLIC_KV) {
-        const last = await env.PUBLIC_KV.get("public-at");
-        if (!last || Date.now() - Number(last) > 5 * 60e3) {
-          await env.PUBLIC_KV.put("public-last-good", body);
-          await env.PUBLIC_KV.put("public-at", String(Date.now()));
-        }
-      }
-    };
-    if (ctx && ctx.waitUntil) ctx.waitUntil(store()); else await store();
-    return data;
+    return await refreshPublic(env);
   } catch (err) {
     if (env.PUBLIC_KV) {
-      const last = await env.PUBLIC_KV.get("public-last-good");
-      if (last) { const d = JSON.parse(last); d.stale = true; return d; }
+      const kv = await env.PUBLIC_KV.get(KV_KEY, "json");
+      if (kv) { const d = JSON.parse(kv.body); d.stale = true; return d; }
     }
     throw err;
   }
+}
+
+// After a save from the admin panel: visitors see the change on their next visit, not a minute later
+export async function publicChanged(env) {
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  if (cache) await cache.delete(EDGE_KEY);
+  await refreshPublic(env);
 }

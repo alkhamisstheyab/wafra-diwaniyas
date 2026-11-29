@@ -73,13 +73,14 @@ async function newPage(G, browserOpts = {}) {
     url = String(url);
     if (url === GAS_URL) {
       if (G.down) throw new Error('simulated outage');
+      if (G.latency) await new Promise(r => setTimeout(r, G.latency)); // a slow Apps Script
       const out = JSON.stringify(JSON.parse(G.api.doPost({ postData: { contents: init.body } }).t));
       // the server finishes the work, but the answer never reaches Cloudflare in time
       const b = JSON.parse(init.body);
       if (G.timeoutOn && b.req && b.req.action === G.timeoutOn) { G.timeoutOn = null; const e = new Error('The operation was aborted'); e.name = 'AbortError'; throw e; }
       return new Response(out);
     }
-    if (url.startsWith('https://drive.google.com/thumbnail')) return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), { headers: { 'content-type': 'image/jpeg' } });
+    if (url.startsWith('https://drive.google.com/thumbnail')) return new Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), { headers: { 'content-type': 'image/png' } });
     throw new Error('unexpected fetch ' + url);
   };
   const browser = await chromium.launch();
@@ -87,13 +88,13 @@ async function newPage(G, browserOpts = {}) {
   const ctx = await browser.newContext(Object.assign({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Kuwait', locale: 'ar-KW' }, browserOpts));
   const page = await ctx.newPage();
   await page.clock.setFixedTime(new Date(G.clock.t));
-  const log = { errors: [], csp: [], posts: [] };
+  const log = { errors: [], csp: [], posts: [], external: [] };
   page.on('pageerror', e => log.errors.push(e.message));
   page.on('console', m => { if (/Content Security Policy|Refused to/i.test(m.text())) log.csp.push(m.text()); });
   await ctx.route('**/*', async route => {
     const req = route.request();
     const url = new URL(req.url());
-    if (url.origin !== ORIGIN) return route.abort(); // nothing leaves the test (fonts, Google)
+    if (url.origin !== ORIGIN) { log.external.push(url.href); return route.abort(); } // nothing leaves the test (fonts, Google)
     if (/^\/(api|img|e|d|a)(\/|$)/.test(url.pathname)) {
       if (url.pathname.startsWith('/api/') && req.method() === 'POST') { try { log.posts.push(JSON.parse(req.postData() || '{}').action || url.pathname); } catch (e) {} }
       const headers = new Headers(await req.allHeaders());
@@ -112,10 +113,11 @@ async function newPage(G, browserOpts = {}) {
       const h = {}; res.headers.forEach((v, k) => { h[k] = v; });
       return route.fulfill({ status: res.status, headers: h, body: Buffer.from(await res.arrayBuffer()) });
     }
+    if (G.files && G.files[url.pathname]) { const o = G.files[url.pathname]; return route.fulfill({ status: 200, headers: Object.assign({ 'content-type': o.type }, STATIC_HEADERS), body: o.body }); }
     let file = url.pathname === '/' ? '/index.html' : url.pathname;
     const p = path.join(ROOT, path.normalize(file));
     if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) return route.fulfill({ status: 404, body: '' });
-    const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }[path.extname(p)] || 'application/octet-stream';
+    const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' }[path.extname(p)] || 'application/octet-stream';
     return route.fulfill({ status: 200, headers: Object.assign({ 'content-type': type }, STATIC_HEADERS), body: fs.readFileSync(p) });
   });
   return { browser, ctx, page, log };
@@ -382,5 +384,128 @@ test('stage 2: a save whose answer is lost is retried once and stored once', asy
   await page.waitForFunction(() => window.__toasts.some(t => /لم يتكرر/.test(t)), null, { timeout: 12000 });
   assert.equal(log.posts.filter(a => a === 'append').length, 2, 'the app retried by itself');
   assert.equal(G.sheets['الخدمات'].d.filter(r => r[0] === 'أبو مهلة').length, 1, 'stored once');
+  await browser.close();
+});
+
+// ---------- stage 3: speed and the installed app ----------
+const swReady = page => page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, null, { timeout: 15000 });
+
+test('stage 3: a returning visitor sees the saved copy at once, even when the server is slow', async () => {
+  const G = makeServer();
+  const { browser, page } = await newPage(G);
+  await open(page);
+  G.latency = 4000;
+  const t0 = Date.now();
+  await page.reload({ waitUntil: 'commit' });
+  await page.waitForFunction(() => /محمد سالم/.test(document.body.innerText), null, { timeout: 10000 });
+  const ms = Date.now() - t0;
+  assert.ok(ms < 2500, 'events shown after ' + ms + ' ms while the server takes 4000 ms');
+  // the fresh copy still replaces it
+  G.sheets['المناسبات'].d[1][1] = 'محمد سالم المحدّث';
+  await page.waitForFunction(() => /محمد سالم المحدّث/.test(document.body.innerText), null, { timeout: 15000 });
+  await browser.close();
+});
+
+test('stage 3: no request leaves the site on load (fonts and photos are served from it)', async () => {
+  const G = makeServer();
+  G.sheets['الدواوين'].d[1][11] = 'https://drive.google.com/file/d/PUBLISHEDPHOTO1234567890ab/view';
+  const { browser, page, log } = await newPage(G);
+  await open(page, '#diwaniyas');
+  await page.waitForTimeout(800);
+  assert.deepEqual(log.external, []);
+  const src = await page.getAttribute('#view-diwaniyas img.photo', 'src');
+  assert.equal(src, '/img?id=PUBLISHEDPHOTO1234567890ab&w=640');
+  assert.equal(await page.evaluate(() => document.fonts.check('16px "IBM Plex Sans Arabic"', 'مرحبا')), true);
+  assert.deepEqual(log.csp, []);
+  await browser.close();
+});
+
+test('stage 3: the page does not jump while data arrives (layout shift under 0.1)', async () => {
+  const G = makeServer(); G.latency = 1500;
+  const { browser, page, ctx } = await newPage(G);
+  await ctx.addInitScript(() => { window.__cls = 0; new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value; }).observe({ type: 'layout-shift', buffered: true }); });
+  await open(page);
+  await page.waitForTimeout(1500);
+  const cls = await page.evaluate(() => window.__cls);
+  assert.ok(cls < 0.1, 'layout shift ' + cls.toFixed(3));
+  await browser.close();
+});
+
+test('stage 3: the installed app opens without a connection', async () => {
+  const G = makeServer();
+  const { browser, page, ctx } = await newPage(G);
+  await open(page);
+  await swReady(page);
+  await page.reload(); await page.waitForTimeout(800);
+  await ctx.setOffline(true);
+  G.down = true;
+  await page.reload();
+  await page.waitForFunction(() => /محمد سالم/.test(document.body.innerText), null, { timeout: 10000 });
+  assert.match(await page.textContent('#statusNote'), /آخر نسخة حُفظت على جهازك/);
+  assert.ok(!(await page.innerText('#view-events')).includes('قديم'), 'expired items stay hidden offline');
+  await browser.close();
+});
+
+test('stage 3: a new version reaches the phone on the first visit after it is published', async () => {
+  const G = makeServer();
+  const { browser, page } = await newPage(G);
+  await open(page);
+  await swReady(page);
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace('<title>دواوين الوفرة</title>', '<title>دواوين الوفرة – نسخة جديدة</title>');
+  G.files = { '/': { type: 'text/html; charset=utf-8', body: html } };
+  await page.reload(); await page.waitForTimeout(500);
+  assert.equal(await page.title(), 'دواوين الوفرة – نسخة جديدة');
+  await browser.close();
+});
+
+test('stage 3: admin requests are never stored by the service worker', async () => {
+  const G = makeServer();
+  const { browser, page } = await newPage(G);
+  await open(page);
+  await swReady(page);
+  await loginUI(page);
+  await page.waitForSelector('#adminBar:not([hidden])'); await page.waitForTimeout(1200);
+  await page.click('#trashBtn'); await page.waitForTimeout(600);
+  const urls = await page.evaluate(async () => { const out = []; for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) out.push(r.url); return out; });
+  assert.ok(urls.length > 0);
+  assert.ok(!urls.some(u => /\/api\//.test(u)), urls.filter(u => /api/.test(u)).join(' '));
+  const ls = await page.evaluate(() => JSON.stringify(localStorage));
+  assert.ok(!ls.includes('الأجهزة الداخلة') && !ls.includes('trash'), 'no admin data in local storage');
+  await browser.close();
+});
+
+test('stage 3: the emergency switch removes the service worker and its files from every phone', async () => {
+  // Browsers fetch sw.js afresh on every visit (it is never cached: checked below) and install it when its bytes
+  // change. The test browser cannot intercept that update request, so the switched-off worker is installed directly
+  // over the old one, which is what the browser does on the next visit.
+  assert.match(fs.readFileSync(path.join(ROOT, '_headers'), 'utf8'), /^\/sw\.js\n {2}Cache-Control: no-cache$/m);
+  const G = makeServer();
+  const { browser, page } = await newPage(G);
+  await open(page);
+  await swReady(page);
+  assert.ok((await page.evaluate(async () => (await caches.keys()).filter(k => k.startsWith('wafra-')))).length > 0);
+  G.files = { '/sw.js': { type: 'text/javascript', body: fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').replace('const KILL = false;', 'const KILL = true;') } };
+  await page.evaluate(async () => { const old = await navigator.serviceWorker.getRegistration(); await old.unregister(); await navigator.serviceWorker.register('/sw.js'); });
+  await page.waitForTimeout(2500);
+  await page.reload(); await page.waitForTimeout(800);
+  assert.equal(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), 0);
+  assert.deepEqual(await page.evaluate(async () => (await caches.keys()).filter(k => k.startsWith('wafra-'))), []);
+  assert.ok((await page.innerText('#view-events')).includes('محمد سالم'), 'the site still works');
+  await browser.close();
+});
+
+test('stage 3: app.js carries the version of its own content (npm run stamp was run)', () => {
+  const { version } = require('../tools/stamp.js');
+  assert.ok(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').includes('<script src="/app.js?v=' + version + '"></script>'));
+  assert.ok(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').includes('const VERSION = "' + version + '";'));
+});
+
+test('stage 3: robots.txt is a real robots file', async () => {
+  const G = makeServer();
+  const { browser, page } = await newPage(G);
+  const res = await page.goto(ORIGIN + '/robots.txt');
+  const text = await res.text();
+  assert.match(text, /^User-agent: \*/m);
+  assert.match(text, /^Disallow: \/api\//m);
   await browser.close();
 });

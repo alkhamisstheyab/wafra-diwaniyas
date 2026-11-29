@@ -4,7 +4,7 @@
 //   GET  /api/session                   -> {ok, admin} when the cookie is valid
 //   POST /api/admin    {action, ...}    -> any admin action, authorised by the cookie on the server
 //   GET  /api/public[?hit=1&nv=1]       -> public, filtered data (counts a visit when hit=1)
-import { gas, getPublic, ConfigError } from "../_lib/gas.js";
+import { gas, getPublic, publicChanged, ConfigError } from "../_lib/gas.js";
 import { json, readCookie, sessionCookie, clearCookie, sameOriginWrite, clientIp, readJson, SESSION_COOKIE } from "../_lib/http.js";
 
 const ADMIN_ACTIONS = new Set(["check", "data", "append", "update", "delete", "restore", "apology", "upload", "extract", "stats", "trash", "log", "sessions", "logoutAll", "changePin"]);
@@ -20,7 +20,7 @@ export async function onRequest(context) {
       if (!sameOriginWrite(request)) return json({ ok: false, error: "forbidden" }, 403);
       if (route === "login") return await loginRoute(request, env);
       if (route === "logout") return await logoutRoute(request, env);
-      return await adminRoute(request, env);
+      return await adminRoute(request, env, context.waitUntil);
     }
     return json({ ok: false, error: "notfound" }, 404);
   } catch (err) {
@@ -70,7 +70,8 @@ async function logoutRoute(request, env) {
   return json({ ok: true }, 200, { "set-cookie": clearCookie() });
 }
 
-async function adminRoute(request, env) {
+const WRITES = new Set(["append", "update", "delete", "restore", "apology"]);
+async function adminRoute(request, env, waitUntil) {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token) return json({ ok: false, error: "auth" }, 401);
   const { body, bad, tooLarge } = await readJson(request, MAX_BODY);
@@ -79,5 +80,6 @@ async function adminRoute(request, env) {
   const timeout = body.action === "extract" || body.action === "upload" ? 120000 : 30000;
   const r = await gas(env, { op: "admin", token, ip: clientIp(request), req: body }, timeout);
   if (r.error === "auth") return json(r, 401, { "set-cookie": clearCookie() });
+  if (r.ok && WRITES.has(body.action) && !r.replayed) { const p = publicChanged(env).catch(() => {}); if (waitUntil) waitUntil(p); }
   return json(r);
 }

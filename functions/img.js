@@ -1,8 +1,10 @@
-// Same-origin proxy for Drive images, used when sharing a card with its photo.
-// Only images attached to published records are served; anything else is refused.
+// Same-origin proxy for Drive images: card photos (sized with ?w=), the enlarged view, and sharing a card with its photo.
+// Only images attached to published records are served; anything else is refused. The check runs on every request,
+// before the edge cache, so a photo stops being served as soon as its record is removed.
 import { getPublic } from "./_lib/gas.js";
 
 const MAX_BYTES = 8 * 1024 * 1024;
+const WIDTHS = [160, 320, 640, 1200, 1600];
 
 function publishedIds(data) {
   const ids = new Set();
@@ -22,16 +24,23 @@ export async function onRequestGet({ request, env, waitUntil }) {
   let allowed;
   try { allowed = publishedIds(await getPublic(env, { waitUntil })); } catch (e) { return new Response("unavailable", { status: 503 }); }
   if (!allowed.has(id)) return new Response("not found", { status: 404 });
+  const asked = Number(new URL(request.url).searchParams.get("w")) || 1600;
+  const w = WIDTHS.find(x => x >= asked) || 1600;
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const key = new Request("https://cache.wafra.internal/img/" + id + "/" + w);
+  if (cache) { const hit = await cache.match(key); if (hit) return hit; }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 8000);
   try {
-    const r = await fetch(`https://drive.google.com/thumbnail?id=${id}&sz=w1600`, { redirect: "follow", signal: ctl.signal });
+    const r = await fetch(`https://drive.google.com/thumbnail?id=${id}&sz=w${w}`, { redirect: "follow", signal: ctl.signal });
     const type = (r.headers.get("content-type") || "").split(";")[0].trim();
     const len = Number(r.headers.get("content-length") || 0);
     if (!r.ok || !/^image\/(jpeg|png|webp|gif)$/.test(type) || len > MAX_BYTES) return new Response("not found", { status: 404 });
     const buf = await r.arrayBuffer();
     if (buf.byteLength > MAX_BYTES) return new Response("too large", { status: 413 });
-    return new Response(buf, { headers: { "content-type": type, "cache-control": "public, max-age=86400", "content-disposition": "inline" } });
+    const res = new Response(buf, { headers: { "content-type": type, "cache-control": "public, max-age=86400", "content-disposition": "inline" } });
+    if (cache) { const p = cache.put(key, res.clone()); if (waitUntil) waitUntil(p); else await p; }
+    return res;
   } catch (e) {
     return new Response("unavailable", { status: 504 });
   } finally {
