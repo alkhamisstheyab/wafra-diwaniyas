@@ -139,6 +139,16 @@ async function newPage(G, browserOpts = {}) {
   return { browser, ctx, page, log };
 }
 const open = async (page, hash) => { await page.goto(ORIGIN + '/' + (hash || '')); await page.waitForFunction(() => !/جارٍ التحميل|جارٍ تحميل/.test(document.body.innerText), null, { timeout: 15000 }); await page.waitForTimeout(300); };
+
+// a valid RGB PNG of the given size, built without any image library
+function makePng(w, h) {
+  const zlib = require('zlib');
+  const crc = b => { let c, t = []; for (let n = 0; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } let x = 0xffffffff; for (const v of b) x = t[(x ^ v) & 0xff] ^ (x >>> 8); return (x ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const raw = Buffer.alloc((w * 3 + 1) * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = y * (w * 3 + 1) + 1 + x * 3; raw[o] = 200; raw[o + 1] = 120 + y; raw[o + 2] = 40 + x; }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
 async function loginUI(page, pin) {
   await page.click('#adminIn');
   await page.fill('#pin-in', pin || PIN);
@@ -578,7 +588,7 @@ test('stage 4: reading an image fills the form and frames the fields the reader 
   await loginUI(page);
   await page.waitForSelector('#adminBar:not([hidden])'); await page.waitForTimeout(1200);
   page.on('console', m => { if (process.env.E2E_DEBUG) console.log('CONSOLE', m.type(), m.text()); });
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const png = makePng(64, 48); // a small but ordinary photo-sized image (1 x 1 images are not decoded by every engine)
   await page.setInputFiles('#readImgFile', { name: 'invite.png', mimeType: 'image/png', buffer: png });
   await page.waitForFunction(() => document.querySelector('#e-person') && document.querySelector('#e-person').value === 'سالم التجربة', null, { timeout: 15000 })
     .catch(async e => { console.log('DEBUG', JSON.stringify({ note: await page.textContent('#statusNote'), toast: await page.evaluate(() => (document.querySelector('#toast') || {}).textContent), posts: log.posts, errors: log.errors })); throw e; });
