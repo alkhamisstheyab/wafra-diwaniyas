@@ -3,15 +3,15 @@
 //   - the page and its scripts come from the network first; the saved copy is used only when the network fails or takes
 //     more than 3 seconds;
 //   - versioned files (js/*.js?v=…, app.css?v=…, fonts, icons) are kept and served from the phone;
-//   - photos are kept (the last 120) for offline viewing;
+//   - photos are kept (the last 120) for offline viewing; photos of records no longer published are removed;
 //   - nothing under /api/ is ever stored here (admin data and sessions never touch the phone's storage; the public
 //     copy for offline use is kept by js/15-start.js).
 // Emergency switch: set KILL = true and publish. Every phone then removes this worker and its saved files on its
 // next visit, and the site works exactly as it did without it. Phones look again a week later; set KILL back to
 // false (with the fix) to turn the offline app on again.
 const KILL = false;
-const ASSETS = ["/app.css?v=cc91eec4c0","/js/01-core.js?v=ffb8fae197","/js/02-share.js?v=a291fedba3","/js/03-events.js?v=8d57e96e94","/js/04-diwaniyas.js?v=30812e57d8","/js/05-forms.js?v=30488490cd","/js/06-admin.js?v=3c531666a3","/js/07-directories.js?v=7c993dba6c","/js/08-ads.js?v=c65de38e2d","/js/09-services.js?v=8be7104d25","/js/10-read-image.js?v=f3833e403e","/js/11-greetings.js?v=edc555c0a6","/js/12-apology.js?v=d3119a356d","/js/13-paste.js?v=73a522b4d7","/js/14-tabs.js?v=3206d39829","/js/15-start.js?v=9e894d49ac"];
-const VERSION = "f49eb281ad";
+const ASSETS = ["/app.css?v=cc91eec4c0","/js/01-core.js?v=ffb8fae197","/js/02-share.js?v=a291fedba3","/js/03-events.js?v=8d57e96e94","/js/04-diwaniyas.js?v=30812e57d8","/js/05-forms.js?v=30488490cd","/js/06-admin.js?v=3c531666a3","/js/07-directories.js?v=7c993dba6c","/js/08-ads.js?v=c65de38e2d","/js/09-services.js?v=8be7104d25","/js/10-read-image.js?v=f3833e403e","/js/11-greetings.js?v=edc555c0a6","/js/12-apology.js?v=d3119a356d","/js/13-paste.js?v=73a522b4d7","/js/14-tabs.js?v=3206d39829","/js/15-start.js?v=4950b3c468"];
+const VERSION = "fa21393265";
 const SHELL = "wafra-shell-" + VERSION;
 const IMAGES = "wafra-img-v1";
 const PRECACHE = ["/"].concat(ASSETS, ["/manifest.webmanifest", "/icon-192.png", "/icon-180.png", "/favicon.png",
@@ -64,6 +64,17 @@ async function cacheFirst(req, name) {
   }
   return res;
 }
+
+// the page sends the list of photos still published; any other saved photo is removed from the phone
+self.addEventListener("message", e => {
+  if (KILL || !e.data || e.data.type !== "purge-img" || !Array.isArray(e.data.keep)) return;
+  const keep = new Set(e.data.keep.map(String));
+  e.waitUntil((async () => {
+    if (!(await caches.has(IMAGES))) return;
+    const c = await caches.open(IMAGES);
+    for (const req of await c.keys()) { const id = new URL(req.url).searchParams.get("id"); if (id && !keep.has(id)) await c.delete(req); }
+  })());
+});
 
 self.addEventListener("fetch", e => {
   if (KILL) return;

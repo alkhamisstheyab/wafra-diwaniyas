@@ -114,6 +114,14 @@ async function newPage(G, browserOpts = {}) {
       const res = await mods.mw.onRequest({ request, env, next });
       await Promise.all(waits);
       const h = {}; res.headers.forEach((v, k) => { h[k] = v; });
+      // Playwright's WebKit ignores Set-Cookie on intercepted responses; the harness stores the same cookie itself
+      // (same name, value, flags and lifetime), so the page and the gateway behave as with a real server
+      if (ENGINE === pw.webkit && h['set-cookie']) {
+        const parts = h['set-cookie'].split(';').map(x => x.trim()), [name, ...val] = parts[0].split('='), value = val.join('=');
+        const maxAge = Number((parts.find(x => /^max-age=/i.test(x)) || '').split('=')[1]);
+        if (!value || maxAge === 0) await ctx.clearCookies({ name });
+        else await ctx.addCookies([{ name, value, url: ORIGIN + '/', httpOnly: parts.some(x => /^httponly$/i.test(x)), secure: true, sameSite: 'Strict', expires: maxAge ? Math.floor(Date.now() / 1000) + maxAge : -1 }]);
+      }
       return route.fulfill({ status: res.status, headers: h, body: Buffer.from(await res.arrayBuffer()) });
     }
     if (G.files && G.files[url.pathname]) { const o = G.files[url.pathname]; return route.fulfill({ status: 200, headers: Object.assign({ 'content-type': o.type }, STATIC_HEADERS), body: o.body }); }
@@ -329,7 +337,7 @@ test('stage 2: share links use the record id; an old link still opens its card',
   const G = makeServer();
   G.api.migrateIds();
   const { browser, page, ctx } = await newPage(G);
-  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
+  if (ENGINE === pw.chromium) await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
   await open(page);
   const sh = G.sheets['المناسبات'], c = sh.d[0].indexOf('المعرّف'), id = sh.d[1][c];
   assert.match(id, /^[0-9a-hjkmnp-tv-z]{10}$/);

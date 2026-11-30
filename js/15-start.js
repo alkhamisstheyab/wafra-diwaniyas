@@ -27,9 +27,10 @@ const splitData=j=>({diw:toRows(j.diwaniyas),ev:toRows(j.events),ads:toRows(j.ad
 const LOCAL_MAX=7*864e5;
 const kwTime=ms=>{try{return new Intl.DateTimeFormat("ar-KW",{timeZone:"Asia/Kuwait",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}).format(new Date(ms))}catch(e){return ""}};
 const atMs=at=>at?Date.parse(String(at).replace(" ","T")+"+03:00"):0;
-/* photos of records that are no longer published are removed from the phone's photo store */
-async function purgePhotos(j){try{if(!("caches" in window))return;const keep=new Set();Object.keys(j).forEach(k=>{if(Array.isArray(j[k]))j[k].forEach(r=>(r.v||[]).forEach(v=>{const m=String(v).match(/(?:\/file\/d\/|[?&]id=)([\w-]{20,})/);if(m)keep.add(m[1])}))});
-  if(!(await caches.has("wafra-img-v1")))return;const c=await caches.open("wafra-img-v1");for(const req of await c.keys()){const id=new URL(req.url).searchParams.get("id");if(id&&!keep.has(id))await c.delete(req)}}catch(e){}}
+/* photos of records that are no longer published are removed from the phone's photo store (by the service worker,
+   which owns that store; it does nothing after the emergency switch) */
+function purgePhotos(j){try{const sw=navigator.serviceWorker&&navigator.serviceWorker.controller;if(!sw)return;const keep=[];Object.keys(j).forEach(k=>{if(Array.isArray(j[k]))j[k].forEach(r=>(r.v||[]).forEach(v=>{const m=String(v).match(/(?:\/file\/d\/|[?&]id=)([\w-]{20,})/);if(m)keep.push(m[1])}))});
+  sw.postMessage({type:"purge-img",keep})}catch(e){}}
 /* visitors read the filtered public copy through the gateway; admins read the full sheet with row numbers */
 async function fetchPublic(){const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),20000);
   try{let q="?t="+Date.now();let wasAdmin=false;try{wasAdmin=localStorage.getItem("wafra-was-admin")==="1"}catch(x){}if(!wasAdmin)q+="&hit=1";try{if(!localStorage.getItem("wafra-seen")){q+="&nv=1";localStorage.setItem("wafra-seen","1")}}catch(x){}
