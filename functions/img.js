@@ -1,6 +1,6 @@
 // Same-origin proxy for Drive images: card photos (sized with ?w=), the enlarged view, and sharing a card with its photo.
 // Only images attached to published records are served; anything else is refused. The check runs on every request,
-// before the edge cache, so a photo stops being served as soon as its record is removed.
+// before the edge cache, so a photo stops being served as soon as its record is removed. Copies are kept for an hour at most.
 import { getPublic } from "./_lib/gas.js";
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -38,7 +38,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
     if (!r.ok || !/^image\/(jpeg|png|webp|gif)$/.test(type) || len > MAX_BYTES) return new Response("not found", { status: 404 });
     const buf = await r.arrayBuffer();
     if (buf.byteLength > MAX_BYTES) return new Response("too large", { status: 413 });
-    const res = new Response(buf, { headers: { "content-type": type, "cache-control": "public, max-age=86400", "content-disposition": "inline" } });
+    const res = new Response(buf, { headers: { "content-type": type, "cache-control": "public, max-age=3600", "content-disposition": "inline" } });
     if (cache) { const p = cache.put(key, res.clone()); if (waitUntil) waitUntil(p); else await p; }
     return res;
   } catch (e) {

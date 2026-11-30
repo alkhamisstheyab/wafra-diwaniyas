@@ -18,10 +18,11 @@ function phoneOwner(phone,exceptRec){const k=phoneKey(phone);if(k.length<7)retur
 let dupAck=null;
 function dupGate(section,phone,exceptRec,msgEl){const o=phoneOwner(phone,exceptRec);if(!o){msgEl.hidden=true;return true}
   const where="«"+o.name+"» في قسم "+SECT[o.sec];
-  if(o.sec===section){msgEl.textContent="هذا الرقم مسجّل مسبقاً باسم "+where+". "+(admin.on?"لإضافة مهنة أو تغيير البيانات، افتح بطاقته واضغط «تعديل».":"لتعديل بياناته أو إضافة مهنة، تواصل معنا على ‎+965 6000 8341.");msgEl.hidden=false;return false}
+  if(o.sec===section&&!admin.on){msgEl.textContent="هذا الرقم مسجّل مسبقاً باسم "+where+". لتعديل بياناته أو إضافة مهنة، تواصل معنا على ‎+965 6000 8341.";msgEl.hidden=false;return false}
   if(!admin.on){msgEl.hidden=true;return true}
+  /* the admin is warned, not blocked: a shared family or shop number is legitimate (stage 6) */
   const key=section+"|"+phoneKey(phone);if(dupAck===key){msgEl.hidden=true;return true}
-  dupAck=key;msgEl.textContent="تنبيه: هذا الرقم مسجّل مسبقاً باسم "+where+". إذا كان صحيحاً اضغط الحفظ مرة أخرى.";msgEl.hidden=false;return false}
+  dupAck=key;msgEl.textContent="تنبيه: هذا الرقم مسجّل مسبقاً باسم "+where+". "+(o.sec===section?"لإضافة مهنة لنفس الشخص افتح بطاقته واضغط «تعديل». ":"")+"إذا كان رقماً مشتركاً صحيحاً اضغط الحفظ مرة أخرى.";msgEl.hidden=false;return false}
 function waNum(p){let d=String(p||"").replace(/\D/g,"");if(d.startsWith("00"))d=d.slice(2);if(d.length===8)d="965"+d;return d}
 function svText(v){const L=["🛠️ "+v.crafts.join("، ")+": "+v.name,"📞 "+v.phone];if(v.areas)L.push("يخدم: "+v.areas);if(v.notes)L.push(v.notes);
   if(safeUrl(v.mapUrl))L.push("الموقع: "+v.mapUrl);L.push("","📲 دليل خدمات الوفرة:",SITE+"/#sv-"+svKey(v));return L.join("\n")}

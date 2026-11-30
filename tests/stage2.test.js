@@ -5,7 +5,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
 const { loadGas } = require('./helpers/gas-mock');
 
 const GW = 'g'.repeat(40);
@@ -205,7 +204,8 @@ test('public data carries ids but no row numbers, and old links only for publish
 test('stage 1 code still works on a migrated sheet (rollback is safe)', () => {
   const N = fresh();
   N.api.migrateIds();
-  const oldCode = execSync('git show f7362d4:apps-script/Code.gs', { cwd: path.join(__dirname, '..') }).toString();
+  // a reference copy of the stage 1 server (commit f7362d4) is kept in tests/fixtures, so this runs without Git (e.g. from the ZIP)
+  const oldCode = fs.readFileSync(path.join(__dirname, 'fixtures', 'Code-stage1.gs'), 'utf8');
   const O = loadGas({ code: oldCode, props: { GATEWAY_SECRET: GW, PIN: PIN }, shareSheets: N.sheets });
   const t = login(O);
   const sh = O.sheets['الدواوين'], c = idColOf(sh);

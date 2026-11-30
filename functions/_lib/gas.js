@@ -32,6 +32,9 @@ const FRESH_SECONDS = 60;
 const KV_KEY = "public-v2";
 const EDGE_KEY = "https://cache.wafra.internal/public-v2";
 const MAX_SERVE_OLD_MS = 24 * 3600e3; // never answer a visitor with a copy older than a day while Apps Script is reachable
+const HARD_MAX_MS = 72 * 3600e3;      // and never with one older than 72 hours, even when Apps Script is down
+// A copy from KV may replace another only if its data revision (raised by every save) is not older
+const revOf = body => { try { return Number(JSON.parse(body).rev) || 0; } catch (e) { return 0; } };
 
 // The "at" timestamp changes on every read, so it is left out when comparing two copies
 const sameData = (a, b) => { try { const x = JSON.parse(a), y = JSON.parse(b); delete x.at; delete y.at; return JSON.stringify(x) === JSON.stringify(y); } catch (e) { return false; } };
@@ -49,6 +52,8 @@ export async function refreshPublic(env) {
   await edgePut(cache, body);
   if (env.PUBLIC_KV) {
     const prev = await env.PUBLIC_KV.get(KV_KEY, "json");
+    // two reads running at the same time: the slower one must not put back an older copy
+    if (prev && revOf(prev.body) > revOf(body)) return data;
     if (!prev || !sameData(prev.body, body)) await env.PUBLIC_KV.put(KV_KEY, JSON.stringify({ at: Date.now(), body }));
     else if (Date.now() - prev.at > 6 * 3600e3) await env.PUBLIC_KV.put(KV_KEY, JSON.stringify({ at: Date.now(), body })); // a few writes a day at most
   }
@@ -76,7 +81,8 @@ export async function getPublic(env, ctx, { fresh = true } = {}) {
   } catch (err) {
     if (env.PUBLIC_KV) {
       const kv = await env.PUBLIC_KV.get(KV_KEY, "json");
-      if (kv) { const d = JSON.parse(kv.body); d.stale = true; return d; }
+      // Apps Script is down: an older copy is shown, marked as old and with its time, but never past HARD_MAX_MS
+      if (kv && Date.now() - kv.at < HARD_MAX_MS) { const d = JSON.parse(kv.body); d.stale = true; d.savedAt = kv.at; return d; }
     }
     throw err;
   }

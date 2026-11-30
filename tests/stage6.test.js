@@ -456,3 +456,69 @@ test('security report lists every setting without printing any secret', () => {
   const T = fresh({ props: { ENV: 'test', LEGACY_PIN: 'on' } });
   assert.match(T.api.securityReport().join('\n'), /✗ الطريقة القديمة مقفلة/);
 });
+
+// ---------- Cloudflare: the public copy and the visit counter ----------
+const path = require('path');
+const gasMod = () => import(path.join(__dirname, '..', 'functions', '_lib', 'gas.js'));
+const GAS_URL = 'https://script.google.com/macros/s/TEST/exec';
+function fakeKV() {
+  const m = new Map(); const kv = { writes: 0,
+    async get(k, type) { const v = m.get(k); return v == null ? null : type === 'json' ? JSON.parse(v) : v; },
+    async put(k, v) { kv.writes++; m.set(k, v); }, m };
+  return kv;
+}
+
+test('KV: a slower read with an older data revision never replaces a newer copy', async () => {
+  const { refreshPublic } = await gasMod();
+  const env = { GAS_URL, GATEWAY_SECRET: 'x'.repeat(40), PUBLIC_KV: fakeKV() };
+  let answer;
+  globalThis.fetch = async () => new Response(JSON.stringify(answer));
+  answer = { ok: true, rev: 8, events: [{ v: ['فرح', 'جديد'] }] };
+  await refreshPublic(env);
+  answer = { ok: true, rev: 7, events: [{ v: ['فرح', 'قديم'] }] }; // started before the save, answered after it
+  await refreshPublic(env);
+  assert.equal(JSON.parse(JSON.parse(env.PUBLIC_KV.m.get('public-v2')).body).events[0].v[1], 'جديد');
+});
+
+test('KV: when Apps Script is down an old copy is shown with its time, but never one older than 72 hours', async () => {
+  const { getPublic } = await gasMod();
+  const kv = fakeKV();
+  const env = { GAS_URL, GATEWAY_SECRET: 'x'.repeat(40), PUBLIC_KV: kv };
+  globalThis.fetch = async () => { throw new Error('down'); };
+  const put = ageH => kv.m.set('public-v2', JSON.stringify({ at: Date.now() - ageH * 3600e3, body: JSON.stringify({ ok: true, rev: 1, events: [] }) }));
+  put(30);
+  const d = await getPublic(env, {});
+  assert.equal(d.stale, true); assert.ok(d.savedAt > 0);
+  put(73);
+  await assert.rejects(() => getPublic(env, {}), 'too old: unavailable instead');
+});
+
+test('visit counter: one count per address per 30 minutes; a counter failure never affects the page', async () => {
+  const route = await import(path.join(__dirname, '..', 'functions', 'api', '[[route]].js'));
+  const store = new Map();
+  globalThis.caches = { default: {
+    async match(k) { const e = store.get(String(k.url || k)); return e && e.exp > Date.now() ? new Response(e.body) : undefined; },
+    async put(k, r) { const cc = r.headers.get('cache-control') || ''; const s = Number((cc.match(/max-age=(\d+)/) || [])[1] || 60); store.set(String(k.url || k), { body: await r.text(), exp: Date.now() + s * 1000 }); },
+    async delete(k) { store.delete(String(k.url || k)); } } };
+  let hits = 0, failHit = false;
+  globalThis.fetch = async (url, init) => {
+    const b = JSON.parse(init.body);
+    if (b.op === 'hit') { if (failHit) throw new Error('counter down'); hits++; return new Response('{"ok":true}'); }
+    return new Response(JSON.stringify({ ok: true, rev: 1, events: [] }));
+  };
+  const env = { GAS_URL, GATEWAY_SECRET: 'x'.repeat(40) };
+  const call = async ip => {
+    const w = [];
+    const res = await route.onRequest({ request: new Request('https://wafra.test/api/public?hit=1', { headers: { 'cf-connecting-ip': ip } }), env, params: { route: ['public'] }, waitUntil: p => w.push(p) });
+    await Promise.all(w);
+    return res;
+  };
+  for (let i = 0; i < 100; i++) await call('9.9.9.9');
+  assert.equal(hits, 1, '100 requests from one address are counted once');
+  await call('8.8.8.8');
+  assert.equal(hits, 2);
+  failHit = true;
+  const r = await call('7.7.7.7');
+  assert.equal(r.status, 200, 'the page still loads when the counter fails');
+  delete globalThis.caches;
+});
