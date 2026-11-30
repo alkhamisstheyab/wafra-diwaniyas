@@ -23,6 +23,9 @@ jobs:
           node-version: 22
       - name: Install (npm ci when the lock file is present)
         run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Print a newly made lock file (only until package-lock.json is committed)
+        if: matrix.browser == 'chromium'
+        run: if git ls-files --error-unmatch package-lock.json >/dev/null 2>&1; then echo "lock file committed"; else echo "LOCKSTART$(base64 -w0 package-lock.json)LOCKEND"; fi
       - name: Install the browser
         run: npx playwright install --with-deps ${{ matrix.browser }}
       - name: All tests (Chromium)
