@@ -120,7 +120,8 @@ async function newPage(G, browserOpts = {}) {
         const parts = h['set-cookie'].split(';').map(x => x.trim()), [name, ...val] = parts[0].split('='), value = val.join('=');
         const maxAge = Number((parts.find(x => /^max-age=/i.test(x)) || '').split('=')[1]);
         if (!value || maxAge === 0) await ctx.clearCookies({ name });
-        else await ctx.addCookies([{ name, value, url: ORIGIN + '/', httpOnly: parts.some(x => /^httponly$/i.test(x)), secure: true, sameSite: 'Strict', expires: maxAge ? Math.floor(Date.now() / 1000) + maxAge : -1 }]);
+        else await ctx.addCookies([{ name, value, domain: new URL(ORIGIN).hostname, path: '/', httpOnly: parts.some(x => /^httponly$/i.test(x)), secure: true, sameSite: 'Lax', expires: maxAge ? Math.floor(Date.now() / 1000) + maxAge : -1 }]);
+        if (process.env.E2E_DEBUG) console.log('COOKIES', JSON.stringify(await ctx.cookies()));
       }
       return route.fulfill({ status: res.status, headers: h, body: Buffer.from(await res.arrayBuffer()) });
     }

@@ -30,7 +30,7 @@ jobs:
         run: npm test
       - name: Browser tests (WebKit)
         if: matrix.browser == 'webkit'
-        run: BROWSER=webkit npm run test:e2e
+        run: BROWSER=webkit E2E_DEBUG=1 npm run test:e2e
       - name: Keep the lock file and test output
         if: always()
         uses: actions/upload-artifact@v4
