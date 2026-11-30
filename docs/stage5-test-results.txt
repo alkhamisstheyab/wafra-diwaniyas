@@ -21,6 +21,7 @@ Restore drill (test sheet «دواوين الوفرة – اختبار»):
   and properties (the guard «هذا هو الجدول نفسه» stopped the first attempt). Copy and pre-restore copy deleted.
 
 Backups (production Apps Script):
-  Triggers: dailyBackup (daily 03:00) and weeklyEmailBackup (Friday 05:00) exist, Last run "-":
-  created today, first automatic run due 2026-11-30 03:00 – to be confirmed.
+  Triggers: dailyBackup (daily 03:00) and weeklyEmailBackup (Friday 05:00) exist.
+  2026-11-30: dailyBackup Last run "Nov 30, 2026, 3:47:58 AM", Error rate 0% (first automatic run, confirmed).
+  weeklyEmailBackup: first automatic run due Friday 2026-12-04 05:00.
   Test project: no triggers (confirmed).
