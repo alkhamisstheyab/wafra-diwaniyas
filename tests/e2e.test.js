@@ -99,6 +99,7 @@ async function newPage(G, browserOpts = {}) {
   page.on('console', m => { if (/Content Security Policy|Refused to/i.test(m.text())) log.csp.push(m.text()); });
   await ctx.route('**/*', async route => {
     const req = route.request();
+    if (/^(blob|data):/.test(req.url())) return route.continue(); // WebKit also routes in-page blob: and data: URLs
     const url = new URL(req.url());
     if (url.origin !== ORIGIN) { log.external.push(url.href); return route.abort(); } // nothing leaves the test (fonts, Google)
     if (/^\/(api|img|e|d|a)(\/|$)/.test(url.pathname)) {
@@ -591,7 +592,7 @@ test('stage 4: reading an image fills the form and frames the fields the reader 
   const png = makePng(64, 48); // a small but ordinary photo-sized image (1 x 1 images are not decoded by every engine)
   await page.setInputFiles('#readImgFile', { name: 'invite.png', mimeType: 'image/png', buffer: png });
   await page.waitForFunction(() => document.querySelector('#e-person') && document.querySelector('#e-person').value === 'سالم التجربة', null, { timeout: 15000 })
-    .catch(async e => { console.log('DEBUG', JSON.stringify({ note: await page.textContent('#statusNote'), toast: await page.evaluate(() => (document.querySelector('#toast') || {}).textContent), posts: log.posts, errors: log.errors })); throw e; });
+    .catch(async e => { console.log('DEBUG', JSON.stringify({ note: await page.textContent('#statusNote'), posts: log.posts, errors: log.errors })); throw e; });
   assert.equal(await page.inputValue('#e-start'), '2026-12-05');
   assert.deepEqual(await page.$$eval('.unclear', els => els.map(e => e.id).sort()), ['e-start', 'e-venue']);
   assert.match(await page.innerText('.unclear-note'), /التاريخ، المكان|المكان، التاريخ/);
