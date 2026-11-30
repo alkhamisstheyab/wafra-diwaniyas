@@ -9,6 +9,9 @@ const path = require('path');
 // BROWSER=webkit runs the same tests on WebKit (the engine of Safari); the default is Chromium
 const pw = require('playwright');
 const ENGINE = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
+// Playwright can intercept a service worker's own network requests only in Chromium, so the four offline-app tests
+// run there; on Safari the offline app was checked on a real iPhone (stages 3 and 5).
+const SW_SKIP = ENGINE === pw.webkit ? 'service-worker routing is Chromium-only in Playwright; checked on a real iPhone' : false;
 const { loadGas } = require('./helpers/gas-mock');
 
 const ROOT = path.join(__dirname, '..');
@@ -444,7 +447,7 @@ test('stage 3: the page does not jump while data arrives (layout shift under 0.1
   await browser.close();
 });
 
-test('stage 3: the installed app opens without a connection', async () => {
+test('stage 3: the installed app opens without a connection', { skip: SW_SKIP }, async () => {
   const G = makeServer();
   const { browser, page, ctx } = await newPage(G);
   await open(page);
@@ -459,7 +462,7 @@ test('stage 3: the installed app opens without a connection', async () => {
   await browser.close();
 });
 
-test('stage 3: a new version reaches the phone on the first visit after it is published', async () => {
+test('stage 3: a new version reaches the phone on the first visit after it is published', { skip: SW_SKIP }, async () => {
   const G = makeServer();
   const { browser, page } = await newPage(G);
   await open(page);
@@ -471,7 +474,7 @@ test('stage 3: a new version reaches the phone on the first visit after it is pu
   await browser.close();
 });
 
-test('stage 3: admin requests are never stored by the service worker', async () => {
+test('stage 3: admin requests are never stored by the service worker', { skip: SW_SKIP }, async () => {
   const G = makeServer();
   const { browser, page } = await newPage(G);
   await open(page);
@@ -487,7 +490,7 @@ test('stage 3: admin requests are never stored by the service worker', async () 
   await browser.close();
 });
 
-test('stage 3: the emergency switch removes the service worker and its files from every phone', async () => {
+test('stage 3: the emergency switch removes the service worker and its files from every phone', { skip: SW_SKIP }, async () => {
   // Browsers fetch sw.js afresh on every visit (it is never cached: checked here) and install it when its bytes
   // change. The test browser cannot serve that update request, so this test starts from a phone that already holds
   // the saved files and receives the switched-off sw.js, which is exactly the state after the browser's update.
