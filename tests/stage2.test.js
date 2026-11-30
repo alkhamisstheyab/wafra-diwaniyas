@@ -157,13 +157,14 @@ test('the same save sent twice (retry after a timeout) is stored once', () => {
   assert.equal(b.replayed, true); assert.equal(b.id, a.id);
   assert.equal(sh.d.length, n + 1);
   assert.equal(sh.d[n][idColOf(sh)], a.id);
-  // a different operation number is a new save
-  assert.equal(admin(G, t, Object.assign({}, req, { opId: 'op-0987654321' })).ok, true);
+  // a different operation number is a new save (stage 6: the same details again are flagged as a likely duplicate first)
+  assert.equal(admin(G, t, Object.assign({}, req, { opId: 'op-0987654321' })).error, 'duplicate');
+  assert.equal(admin(G, t, Object.assign({}, req, { opId: 'op-0987654322', allowDup: true })).ok, true);
   assert.equal(sh.d.length, n + 2);
   // a failed save is not remembered, so fixing it and retrying works
   const badReq = { action: 'append', sheet: 'services', row: ['', '', '', '', '', '', ''], opId: 'op-bad-000001' };
   assert.equal(admin(G, t, badReq).ok, false);
-  assert.equal(admin(G, t, Object.assign({}, badReq, { row: req.row })).ok, true);
+  assert.equal(admin(G, t, Object.assign({}, badReq, { row: ['أبو فهد', 'نجار', '66554433', '', '', '', ''] })).ok, true);
 });
 
 test('delete keeps the id in the trash and restore brings the record back with the same id', () => {
