@@ -572,14 +572,16 @@ test('stage 4/6: readable text and buttons of at least 44 x 44 on a phone', asyn
 test('stage 4: reading an image fills the form and frames the fields the reader was unsure of', async () => {
   const reply = { section: 'events', kind: 'wedding', person: 'سالم التجربة', family: 'آل تجربة', startDate: '2026-12-05', venue: 'صالة الوفرة', unclear: ['startDate', 'venue'] };
   const G = makeServer({ props: { GEMINI_KEY: 'k' }, fetch: () => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }] }) }) });
-  const { browser, page } = await newPage(G);
+  const { browser, page, log } = await newPage(G);
   page.setDefaultTimeout(15000);
   await open(page);
   await loginUI(page);
   await page.waitForSelector('#adminBar:not([hidden])'); await page.waitForTimeout(1200);
+  page.on('console', m => { if (process.env.E2E_DEBUG) console.log('CONSOLE', m.type(), m.text()); });
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   await page.setInputFiles('#readImgFile', { name: 'invite.png', mimeType: 'image/png', buffer: png });
-  await page.waitForFunction(() => document.querySelector('#e-person') && document.querySelector('#e-person').value === 'سالم التجربة', null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector('#e-person') && document.querySelector('#e-person').value === 'سالم التجربة', null, { timeout: 15000 })
+    .catch(async e => { console.log('DEBUG', JSON.stringify({ note: await page.textContent('#statusNote'), toast: await page.evaluate(() => (document.querySelector('#toast') || {}).textContent), posts: log.posts, errors: log.errors })); throw e; });
   assert.equal(await page.inputValue('#e-start'), '2026-12-05');
   assert.deepEqual(await page.$$eval('.unclear', els => els.map(e => e.id).sort()), ['e-start', 'e-venue']);
   assert.match(await page.innerText('.unclear-note'), /التاريخ، المكان|المكان، التاريخ/);
