@@ -102,6 +102,8 @@ async function newPage(G, browserOpts = {}) {
       if (url.pathname.startsWith('/api/') && req.method() === 'POST') { try { log.posts.push(JSON.parse(req.postData() || '{}').action || url.pathname); } catch (e) {} }
       const headers = new Headers(await req.allHeaders());
       headers.set('cf-connecting-ip', '1.1.1.1');
+      // ...and does not show the cookies it sends: the harness adds them from the browser's own cookie store
+      if (ENGINE === pw.webkit && !headers.has('cookie')) { const ck = await ctx.cookies(req.url()); if (ck.length) headers.set('cookie', ck.map(c => c.name + '=' + c.value).join('; ')); }
       const request = new Request(req.url(), { method: req.method(), headers, body: ['GET', 'HEAD'].includes(req.method()) ? undefined : req.postDataBuffer() });
       const waits = [];
       const wu = p => waits.push(p);
@@ -121,7 +123,6 @@ async function newPage(G, browserOpts = {}) {
         const maxAge = Number((parts.find(x => /^max-age=/i.test(x)) || '').split('=')[1]);
         if (!value || maxAge === 0) await ctx.clearCookies({ name });
         else await ctx.addCookies([{ name, value, domain: new URL(ORIGIN).hostname, path: '/', httpOnly: parts.some(x => /^httponly$/i.test(x)), secure: true, sameSite: 'Lax', expires: maxAge ? Math.floor(Date.now() / 1000) + maxAge : -1 }]);
-        if (process.env.E2E_DEBUG) console.log('COOKIES', JSON.stringify(await ctx.cookies()));
       }
       return route.fulfill({ status: res.status, headers: h, body: Buffer.from(await res.arrayBuffer()) });
     }
