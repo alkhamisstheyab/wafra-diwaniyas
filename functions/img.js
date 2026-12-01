@@ -1,6 +1,10 @@
 // Same-origin proxy for Drive images: card photos (sized with ?w=), the enlarged view, and sharing a card with its photo.
 // Only images attached to published records are served; anything else is refused. The check runs on every request,
 // before the edge cache, so a photo stops being served as soon as its record is removed. Copies are kept for an hour at most.
+// The list of published photos comes from getPublic: normally at most a minute old in each Cloudflare location
+// (refreshed at once after an admin save). When Apps Script is down it may be the last saved copy (72 h at most);
+// that copy cannot contain a record deleted later, because deleting needs Apps Script, which also stops sharing the
+// file in Drive (so Drive itself refuses it). Phones re-check saved photos after a day (sw.js).
 import { getPublic } from "./_lib/gas.js";
 
 const MAX_BYTES = 8 * 1024 * 1024;

@@ -35,14 +35,24 @@ function purgePhotos(j){try{const sw=navigator.serviceWorker&&navigator.serviceW
 async function fetchPublic(){const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),20000);
   try{let q="?t="+Date.now();let wasAdmin=false;try{wasAdmin=localStorage.getItem("wafra-was-admin")==="1"}catch(x){}if(!wasAdmin)q+="&hit=1";try{if(!localStorage.getItem("wafra-seen")){q+="&nv=1";localStorage.setItem("wafra-seen","1")}}catch(x){}
     const r=await fetch("/api/public"+q,{signal:ctl.signal,credentials:"same-origin"});const j=await r.json();if(!j.ok)throw new Error(j.error||"bad");
-    /* only public data is kept on the device, to show something if the server is unreachable next time */
-    try{j.keptAt=Date.now();localStorage.setItem("wafra-public-cache",JSON.stringify(j))}catch(x){}
-    return splitData(j)}finally{clearTimeout(t)}}
+    /* only public data is kept on the device, to show something if the server is unreachable next time.
+       Its age is the time the server confirmed the data (not the time it was downloaded), and an older copy never
+       replaces a newer one (another tab, or an old copy from Cloudflare). */
+    const kept=keepNewer(j);const d=splitData(kept);d.srcAt=srcTime(kept);if(j.stale)d.stale=true;return d}finally{clearTimeout(t)}}
+/* when the server last confirmed this data; 0 when the date is missing or impossible */
+function srcTime(j){const ok=v=>Number.isFinite(v)&&v>Date.parse("2026-01-01T00:00:00Z")&&v<Date.now()+5*60e3;
+  const c=Number(j&&j.checkedAt);if(ok(c))return c;const a=atMs(j&&j.at);return ok(a)?a:0}
+const newerCopy=(a,b)=>!b||(Number(a.rev)||0)>(Number(b.rev)||0)||((Number(a.rev)||0)===(Number(b.rev)||0)&&srcTime(a)>=srcTime(b));
+function storedCopy(){try{const j=JSON.parse(localStorage.getItem("wafra-public-cache")||"null");return j&&j.ok?j:null}catch(e){return null}}
+/* keeps the newer of the stored copy and j, and returns it (read, compare and write run together, so two tabs cannot interleave) */
+function keepNewer(j){if(!srcTime(j))return storedCopy()||j;const cur=storedCopy();
+  if(cur&&srcTime(cur)&&!newerCopy(j,cur))return cur;
+  try{const c=Object.assign({},j);delete c.keptAt;localStorage.setItem("wafra-public-cache",JSON.stringify(c))}catch(x){}return j}
 /* visitors use the public copy requested at start-up (in parallel with the session check); admins read the full sheet */
 async function loadLive(pubP){if(admin.on)return splitData(await api({action:"data"}));return pubP||fetchPublic()}
-function cachedPublic(){let j=null;try{j=JSON.parse(localStorage.getItem("wafra-public-cache")||"null")}catch(e){}if(!j||!j.ok)throw new Error("nocache");
-  const when=j.keptAt||atMs(j.at);if(!when||Date.now()-when>LOCAL_MAX){try{localStorage.removeItem("wafra-public-cache")}catch(e){}throw new Error("expired")}
-  const d=splitData(j);d.keptAt=when;return d}
+function cachedPublic(){const j=storedCopy();if(!j)throw new Error("nocache");
+  const when=srcTime(j);if(!when||Date.now()-when>LOCAL_MAX){try{localStorage.removeItem("wafra-public-cache")}catch(e){}throw new Error("expired")}
+  const d=splitData(j);d.srcAt=when;return d}
 function useRows(diwRows,evRows){state.diw=diwRows.map(rowToDiw).filter(d=>d.name);
   const bad=[];state.events=evRows.map(r=>{const e=rowToEvent(r);if(!(e.person&&e.startDate))bad.push(e);return e}).filter(e=>e.person&&e.startDate);
   state.badRows=bad}
@@ -58,12 +68,12 @@ const applyData=(d,src)=>{clearTimeout(slowNote);state.src=src;if(d.retain)state
 const markLoaded=()=>{state.loaded.d=state.loaded.e=state.loaded.a=state.loaded.v=true;renderAll()};
 /* 1. show the copy saved on this phone at once; 2. fetch the fresh copy and the session together; 3. replace quietly */
 try{const d=cachedPublic();applyData(d,"cache");markLoaded();focusEv();
-  const age=d.at?Date.now()-Date.parse(d.at.replace(" ","T")+"+03:00"):0;if(age>12*3600e3)setNote("جارٍ تحديث البيانات…")}catch(e){}
+  if(Date.now()-d.srcAt>12*3600e3)setNote("جارٍ تحديث البيانات…")}catch(e){}
 const pubP=fetchPublic();pubP.catch(()=>{});
 sessionCheck().then(()=>{try{localStorage.setItem("wafra-was-admin",admin.on?"1":"0")}catch(x){}return loadLive(pubP)})
   .catch(e=>{if(e&&e.code==="auth"){admin.on=false;applyAdmin()}return loadLive(pubP)})
-  .then(d=>{applyData(d,"live");setNote(d.stale?"الخادم لا يستجيب الآن، فتعرض الصفحة آخر نسخة محفوظة لديه (آخر تحديث: "+kwTime(d.savedAt||atMs(d.at))+")، وقد لا تشمل آخر التحديثات.":"");if(!d.stale&&!admin.on&&d.raw)purgePhotos(d.raw)})
-  .catch(()=>{const d=cachedPublic();applyData(d,"cache");setNote("تعذّر الاتصال الآن، فتعرض الصفحة آخر نسخة حُفظت على جهازك (آخر تحديث: "+kwTime(d.keptAt)+"). اسحب للأسفل للمحاولة مرة أخرى.")})
+  .then(d=>{applyData(d,"live");setNote(d.stale?"الخادم لا يستجيب الآن، فتعرض الصفحة آخر نسخة محفوظة لديه (آخر تحديث: "+kwTime(d.srcAt)+")، وقد لا تشمل آخر التحديثات.":"");if(!d.stale&&!admin.on&&d.raw)purgePhotos(d.raw)})
+  .catch(()=>{const d=cachedPublic();applyData(d,"cache");setNote("تعذّر الاتصال الآن، فتعرض الصفحة آخر نسخة حُفظت على جهازك (آخر تحديث: "+kwTime(d.srcAt)+"). اسحب للأسفل للمحاولة مرة أخرى.")})
   .catch(()=>{state.events=[];state.diw=[];state.ads=[];state.sv=[];setNote("البيانات غير متاحة الآن. حاول لاحقاً.")})
   .finally(()=>{markLoaded();focusEv();adminChecks()}); /* the cards were rebuilt: mark the linked one again */
 /* the installed app opens without a connection; updates still arrive on the first visit after they are published */
