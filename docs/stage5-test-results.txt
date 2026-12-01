@@ -1,0 +1,27 @@
+Stage 5 – final review: actual results (2026-11-29, Kuwait time)
+
+Automated (npm test, run on the stage5-final branch): 94 tests, 94 pass, 0 fail.
+  New: ended-occasion text contrast >= 4.5:1 in light and dark (mutation: old opacity .72 -> test fails)
+  New: headings never skip a level in any tab (mutation: prayer title back to h3 -> test fails)
+
+Production checks (run by the owner, screenshots in the conversation):
+  PageSpeed mobile   : Performance 98, Accessibility 100, Best Practices 100, SEO 100
+  PageSpeed desktop  : 100 / 100 / 100 / 100
+  securityheaders.com: A+
+  Android (Chrome)   : pages, Arabic RTL, prayer box, sections, photos, dark mode OK;
+                       installed to home screen; opens offline (airplane mode) with last data
+  iPhone (Safari)    : tested in stages 3-4
+
+Restore drill (test sheet «دواوين الوفرة – اختبار»):
+  copy made -> «دعوة عشاء» row deleted from the test sheet -> RESTORE_FROM set -> restoreFromBackup
+  log: «تم الاسترجاع من «تجربة الاسترجاع»», المناسبات 5 (row back), all sections + 11 legacy links
+  verifyIds: no record without id, no duplicate id; 2 notes, both expected
+  (a record added after migration has no legacy link; 6 legacy links of permanently deleted test records)
+  Lesson: Apps Script must be opened from the sheet being repaired; a copied sheet carries its script
+  and properties (the guard «هذا هو الجدول نفسه» stopped the first attempt). Copy and pre-restore copy deleted.
+
+Backups (production Apps Script):
+  Triggers: dailyBackup (daily 03:00) and weeklyEmailBackup (Friday 05:00) exist.
+  2026-11-30: dailyBackup Last run "Nov 30, 2026, 3:47:58 AM", Error rate 0% (first automatic run, confirmed).
+  weeklyEmailBackup: first automatic run due Friday 2026-12-04 05:00.
+  Test project: no triggers (confirmed).

@@ -33,7 +33,9 @@ export async function onRequest(context) {
 async function publicRoute({ request, env, waitUntil }) {
   const url = new URL(request.url);
   if (url.searchParams.get("hit") === "1") {
-    const p = gas(env, { op: "hit", nv: url.searchParams.get("nv") === "1" }, 10000).catch(() => {});
+    // the visit counter never delays or breaks the page; each address is counted once per 30 minutes,
+    // so reloads and repeated requests do not reach Apps Script and do not use its quota
+    const p = countHit(request, env, url.searchParams.get("nv") === "1").catch(() => {});
     if (waitUntil) waitUntil(p);
   }
   try {
@@ -43,6 +45,19 @@ async function publicRoute({ request, env, waitUntil }) {
     if (err instanceof ConfigError) throw err;
     return json({ ok: false, error: "unavailable" }, 503);
   }
+}
+
+const HIT_WINDOW = 1800;
+async function countHit(request, env, nv) {
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  if (cache) {
+    const ip = clientIp(request) || "unknown";
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("hit|" + ip));
+    const key = "https://cache.wafra.internal/hit/" + [...new Uint8Array(digest)].slice(0, 12).map(b => b.toString(16).padStart(2, "0")).join("");
+    if (await cache.match(key)) return;
+    await cache.put(key, new Response("1", { headers: { "cache-control": "max-age=" + HIT_WINDOW } }));
+  }
+  await gas(env, { op: "hit", nv }, 10000);
 }
 
 async function sessionRoute(request, env) {

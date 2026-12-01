@@ -5,7 +5,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
 const { loadGas } = require('./helpers/gas-mock');
 
 const GW = 'g'.repeat(40);
@@ -157,13 +156,14 @@ test('the same save sent twice (retry after a timeout) is stored once', () => {
   assert.equal(b.replayed, true); assert.equal(b.id, a.id);
   assert.equal(sh.d.length, n + 1);
   assert.equal(sh.d[n][idColOf(sh)], a.id);
-  // a different operation number is a new save
-  assert.equal(admin(G, t, Object.assign({}, req, { opId: 'op-0987654321' })).ok, true);
+  // a different operation number is a new save (stage 6: the same details again are flagged as a likely duplicate first)
+  assert.equal(admin(G, t, Object.assign({}, req, { opId: 'op-0987654321' })).error, 'duplicate');
+  assert.equal(admin(G, t, Object.assign({}, req, { opId: 'op-0987654322', allowDup: true })).ok, true);
   assert.equal(sh.d.length, n + 2);
   // a failed save is not remembered, so fixing it and retrying works
   const badReq = { action: 'append', sheet: 'services', row: ['', '', '', '', '', '', ''], opId: 'op-bad-000001' };
   assert.equal(admin(G, t, badReq).ok, false);
-  assert.equal(admin(G, t, Object.assign({}, badReq, { row: req.row })).ok, true);
+  assert.equal(admin(G, t, Object.assign({}, badReq, { row: ['أبو فهد', 'نجار', '66554433', '', '', '', ''] })).ok, true);
 });
 
 test('delete keeps the id in the trash and restore brings the record back with the same id', () => {
@@ -204,7 +204,8 @@ test('public data carries ids but no row numbers, and old links only for publish
 test('stage 1 code still works on a migrated sheet (rollback is safe)', () => {
   const N = fresh();
   N.api.migrateIds();
-  const oldCode = execSync('git show f7362d4:apps-script/Code.gs', { cwd: path.join(__dirname, '..') }).toString();
+  // a reference copy of the stage 1 server (commit f7362d4) is kept in tests/fixtures, so this runs without Git (e.g. from the ZIP)
+  const oldCode = fs.readFileSync(path.join(__dirname, 'fixtures', 'Code-stage1.gs'), 'utf8');
   const O = loadGas({ code: oldCode, props: { GATEWAY_SECRET: GW, PIN: PIN }, shareSheets: N.sheets });
   const t = login(O);
   const sh = O.sheets['الدواوين'], c = idColOf(sh);

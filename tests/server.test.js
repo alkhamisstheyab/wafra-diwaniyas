@@ -123,12 +123,32 @@ test('admin operations require a valid session', () => {
   assert.equal(admin(G, t, { action: 'data' }).ok, true);
 });
 
-test('legacy PIN path works during transition and is closed by LEGACY_PIN=off', () => {
-  const G = fresh();
-  assert.equal(G.post({ pin: PIN, action: 'check' }).ok, true);
-  G.props.LEGACY_PIN = 'off';
-  assert.equal(G.post({ pin: PIN, action: 'check' }).error, 'pin');
-  assert.equal(G.post({ pin: PIN, action: 'append', sheet: 'services', row: ['x', 'سباك', '90000000'] }).error, 'pin');
+test('stage 6: the old PIN-per-request path is closed by default (fail closed) and opens only in an authorised test project', () => {
+  // no LEGACY_PIN, LEGACY_PIN=off, a typo, or LEGACY_PIN=on without ENV=test: all closed
+  for (const props of [{}, { LEGACY_PIN: 'off' }, { LEGACY_PIN: 'of' }, { LEGACY_PIN: 'on' }, { ENV: 'test' }, { ENV: 'production', LEGACY_PIN: 'on' }]) {
+    const G = fresh({ props: Object.assign({ GATEWAY_SECRET: GW, PIN: PIN }, props) });
+    const n = G.sheets['الخدمات'].d.length;
+    assert.equal(G.post({ pin: PIN, action: 'check' }).error, 'forbidden', JSON.stringify(props));
+    assert.equal(G.post({ pin: PIN, action: 'data' }).error, 'forbidden');
+    assert.equal(G.post({ pin: PIN, action: 'append', sheet: 'services', row: ['x', 'سباك', '90000000'] }).error, 'forbidden');
+    assert.equal(G.sheets['الخدمات'].d.length, n);
+  }
+  const T = fresh({ props: { GATEWAY_SECRET: GW, PIN: PIN, ENV: 'test', LEGACY_PIN: 'on' } });
+  assert.equal(T.post({ pin: PIN, action: 'check' }).ok, true);
+  assert.equal(T.post({ pin: 'wrong', action: 'check' }).error, 'pin');
+});
+
+test('stage 6: no GET returns admin data, whatever the properties are', () => {
+  for (const props of [{}, { LEGACY_PIN: 'on' }, { ENV: 'test', LEGACY_PIN: 'on' }]) {
+    const G = fresh({ props: Object.assign({ GATEWAY_SECRET: GW, PIN: PIN }, props) });
+    for (const q of [{}, { action: 'data' }, { pin: PIN }, { pin: PIN, action: 'data' }]) {
+      const p = G.get(q);
+      assert.equal(p.ok, true);
+      assert.ok(['events', 'services'].every(k => p[k].every(r => r.row === undefined && r.ver === undefined)), 'no row numbers');
+      assert.ok(!p.events.some(r => r.v[1] === 'قديم جداً'), 'no expired records');
+      assert.equal(p['المحذوفات'], undefined);
+    }
+  }
 });
 
 test('the browser cannot choose sheet names or headers', () => {

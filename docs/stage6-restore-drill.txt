@@ -1,0 +1,28 @@
+Stage 6 – full restore drill in a separate environment (actual results)
+Environment: spreadsheet «بيئة الاستعادة» (a copy of the test sheet «اختبار») with its own Apps Script project
+(1IL8jZ…), ENV=test, the stage 6 server code. Production data was never touched.
+
+Run 1 (2026-12-01 07:18) – backup «نسخة 2026-11-30 19:27»
+  Damage: all rows of «الخدمات» deleted, one row of «المناسبات» deleted.
+  Result: all sheets back (المناسبات 5, الدواوين 3, الإعلانات 3, الخدمات 4, 7 directory sections 1 each,
+  المحذوفات 1, الروابط القديمة 11, سجل العمليات 9); the previous operation log kept as
+  «سجل العمليات – قبل الاسترجاع 2026-12-01 07:18»; a pre-restore copy saved.
+  FOUND: «نسخ الصور: 0» – the backup did not list the new photo (backup copied before the photo backup).
+  FIXED (commit 4110995): photos are backed up before the spreadsheet is copied; test added.
+  Also found: Script Properties are NOT copied by Make a copy (ENV was missing, so that backup went to the
+  production backup folder). RESTORE.md corrected.
+
+Run 2 (07:57) – backup «نسخة 2026-12-01 07:31», original photo moved to Drive trash
+  Result: data back; «نسخ الصور: 0», «الصور: مفقودة بلا نسخة 1».
+  FOUND: the spreadsheet copy was taken before Apps Script had written the new media-log row
+  (writes are deferred; Drive does not wait for them); the manifest counted the copy itself, so it could not see it.
+  FIXED (commit d601b5d): SpreadsheetApp.flush() before every copy; the manifest counts rows in the source,
+  so an incomplete copy is logged at once and refused by restore; test added (fails without the fix).
+
+Run 3 (09:10) – backup «نسخة 2026-12-01 08:5x» (checked first: «نسخ الصور» has the photo row),
+  original photo in Drive trash, «الخدمات» emptied, one «المناسبات» row deleted
+  Result: all sheets back (الخدمات 4, المناسبات 5, المحذوفات 1, الروابط القديمة 11, سجل العمليات 11, نسخ الصور 1);
+  «الصور: سليمة 0، أُعيدت 1، مفقودة بلا نسخة 0»; the record now links to the new file, which opens (checked by the owner).
+
+Not tested live: a failure in the middle of a restore (covered by the simulator tests: copy-phase and swap-phase failures
+leave the sheets unchanged).

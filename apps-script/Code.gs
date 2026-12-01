@@ -6,8 +6,13 @@
 //   PIN_HASH/PIN_SALT  رمز الإدارة ملخّصاً (يُنشأ تلقائياً من PIN عند أول تغيير)
 //   PIN             رمز الإدارة القديم نصاً (يُحذف عند تغيير الرمز من الإدارة)
 //   GEMINI_KEY      مفتاح قراءة الصور
-//   LEGACY_PIN      "off" يغلق الطريقة القديمة (الرمز مع كل طلب مباشرة)
-//   ROWNUM_EDITS    "off" يغلق التعديل برقم السطر (بعد أن تتحدث نسخ التطبيق عند الجميع)
+//   LEGACY_PIN / ENV  الطريقة القديمة (الرمز مع كل طلب مباشرة) مقفلة دائماً، إلا إذا ENV=test و LEGACY_PIN=on معاً
+//   ENV             "test" في مشروع الاختبار فقط: مجلدات نسخ وصور منفصلة
+//   ROWNUM_EDITS    "off" يغلق التعديل برقم السطر والحفظ بلا رقم إصدار (بعد أن تتحدث نسخ التطبيق عند الجميع)
+//   VERSION_CHECK   "off" يوقف رفض الحفظ عند تغيّر السجل من جهاز آخر (للطوارئ فقط)
+//   MEDIA_EXPIRY    "off" يوقف سحب مشاركة صور المناسبات والإعلانات المنتهية
+//   RETAIN_WEDDING / RETAIN_CONDOLENCE  أيام بقاء الفرح / العزاء بعد انتهائه (الافتراضي 14)
+//   MAINTENANCE     تضعه دالة الاسترجاع أثناء عملها فقط
 //   BACKUP_EMAIL    بريد النسخة الأسبوعية (الافتراضي: بريد صاحب المشروع)
 //   MEDIA_BACKUP / EMAIL_BACKUP  "off" يوقف نسخ الصور / البريد الأسبوعي
 //   RESTORE_FROM    رابط نسخة احتياطية، مؤقتاً أثناء الاسترجاع فقط
@@ -124,20 +129,22 @@ function doPost(e) {
   try { req = JSON.parse(e.postData.contents); } catch (err) { return out({ ok: false, error: 'bad' }); }
   try {
     if (req && req.gw !== undefined) return out(gateway(req));
-    return out(legacy(req));
+    if (legacyAllowed_()) return out(legacy(req));
+    return out({ ok: false, error: 'forbidden' });
   } catch (err) {
     return out({ ok: false, error: 'server', ref: logError('doPost:' + (req && (req.op || req.action)), err) });
   }
 }
 
-// القراءة المباشرة: بعد إغلاق الطريقة القديمة تعيد البيانات العامة المفلترة فقط
+// القراءة المباشرة: البيانات العامة المفلترة فقط، دائماً، أياً كانت الخصائص (لا يوجد GET يعيد بيانات إدارية)
 function doGet(e) {
   try {
-    if (prop('LEGACY_PIN') === 'off') { countVisit(e && e.parameter); return out(publicData()); }
-    countVisit(e && e.parameter);
-    return out(adminData());
+    return out(publicData());
   } catch (err) { return out({ ok: false, error: 'server', ref: logError('doGet', err) }); }
 }
+// الطريقة القديمة (الرمز مع كل طلب، بلا بوابة) مقفلة افتراضياً. لا تُفتح إلا في بيئة اختبار معزولة
+// صُرّح بها صراحة بخاصيتين معاً: ENV=test و LEGACY_PIN=on. غياب أي خاصية أو خطأ في قيمتها = مقفلة.
+function legacyAllowed_() { return prop('ENV') === 'test' && prop('LEGACY_PIN') === 'on'; }
 
 // ---------- البوابة (Cloudflare Pages Functions) ----------
 function gateway(req) {
@@ -161,7 +168,7 @@ function gateway(req) {
 
 // ---------- الطريقة القديمة (انتقالية فقط) ----------
 function legacy(req) {
-  if (prop('LEGACY_PIN') === 'off') return { ok: false, error: 'pin' };
+  if (!legacyAllowed_()) return { ok: false, error: 'forbidden' };
   if (!req || !checkPin(req.pin)) {
     const cache = CacheService.getScriptCache();
     const fails = Number(cache.get('pin_fails') || 0);
@@ -367,6 +374,40 @@ function rowOfId(sh, c, id) {
   return 0;
 }
 
+// ---------- الإصدار وتاريخ الإنشاء والتعديل (المرحلة السادسة) ----------
+// ثلاثة أعمدة بعد «المعرّف»: «الإصدار» يزيد مع كل تعديل، فيُرفض حفظ نموذج فُتح قبل تعديل آخر على السجل نفسه.
+// تُنشأ بالدالة migrateMeta (بعد نسخة احتياطية). قبلها يعمل كل شيء كما كان دون فحص الإصدار.
+const META_HEADERS = ['الإصدار', 'أُنشئ', 'عُدّل'];
+function headerCol_(sh, title) {
+  const n = sh.getLastColumn();
+  if (!n) return 0;
+  const hdr = sh.getRange(1, 1, 1, n).getValues()[0];
+  for (let i = 0; i < hdr.length; i++) if (String(hdr[i]).trim() === title) return i + 1;
+  return 0;
+}
+// أرقام أعمدة الإصدار والإنشاء والتعديل، أو null إن لم تُنشأ بعد
+function metaCols(sh) {
+  const v = headerCol_(sh, META_HEADERS[0]);
+  if (!v) return null;
+  return { ver: v, created: headerCol_(sh, META_HEADERS[1]), updated: headerCol_(sh, META_HEADERS[2]) };
+}
+const verOf_ = x => { const n = parseInt(String(x == null ? '' : x).trim(), 10); return n >= 1 ? n : 1; };
+// يكتب بيانات الإصدار لسطر. created = '' يترك تاريخ الإنشاء كما هو.
+function setMeta_(sh, m, r, ver, created, updated) {
+  if (!m) return;
+  sh.getRange(r, m.ver).setNumberFormat('@').setValue(String(ver));
+  if (created !== '' && m.created) sh.getRange(r, m.created).setNumberFormat('@').setValue(created);
+  if (m.updated) sh.getRange(r, m.updated).setNumberFormat('@').setValue(updated);
+}
+// فحص الإصدار. النسخ القديمة من التطبيق لا ترسل الإصدار: تُقبل فقط ما دام ROWNUM_EDITS مفتوحاً (فترة انتقالية).
+function versionConflict_(sh, m, r, req) {
+  if (!m || prop('VERSION_CHECK') === 'off') return false;
+  const cur = verOf_(sh.getRange(r, m.ver).getValue());
+  if (req.ver === undefined || req.ver === null || req.ver === '') return prop('ROWNUM_EDITS') === 'off';
+  return Number(req.ver) !== cur;
+}
+const CONFLICT = { ok: false, error: 'conflict', reason: 'هذا السجل تغيّر من جهاز آخر بعد أن فتحته. أعد تحميل البيانات وراجع التعديل قبل الحفظ.' };
+
 // ---------- الروابط القديمة ----------
 // روابط المشاركة قبل المرحلة الثانية كانت ملخّصاً للاسم والتاريخ. هذه الورقة تحفظ كل رابط قديم مع معرّف سجله،
 // فيبقى الرابط المرسل في واتساب يعمل حتى بعد تصحيح الاسم أو التاريخ. نفس طريقة التطبيق (app.js) حرفياً.
@@ -419,8 +460,13 @@ function readRows(key) {
   if (!sh || sh.getLastRow() < 2) return [];
   const n = sectionOf(key).fields.length;
   const c = idCol(sh, key, false);
-  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(n, c, 1)).getValues();
-  return vals.map((r, i) => ({ row: i + 2, id: c ? String(r[c - 1]).trim() : '', v: r.slice(0, n).map(c2 => unneutralize(cellText(c2))) }));
+  const m = metaCols(sh);
+  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(n, c, m ? m.ver : 0, 1)).getValues();
+  return vals.map((r, i) => {
+    const o = { row: i + 2, id: c ? String(r[c - 1]).trim() : '', v: r.slice(0, n).map(c2 => unneutralize(cellText(c2))) };
+    if (m) o.ver = verOf_(r[m.ver - 1]);
+    return o;
+  });
 }
 function adminData() {
   const lock = LockService.getScriptLock();
@@ -432,10 +478,16 @@ function adminData() {
   Object.keys(SECTIONS).forEach(k => { res[k] = readRows(k); });
   return res;
 }
-// العامة: الأعمدة المعتمدة والمعرّف فقط، بلا أرقام صفوف، وبلا المنتهي (المناسبات تبقى 14 يوماً بعد نهايتها كما يعرضها التطبيق)
+// مدة بقاء المناسبة المنتهية بالأيام، لكل نوع (خصائص RETAIN_WEDDING و RETAIN_CONDOLENCE، الافتراضي 14، من 0 إلى 60).
+// دعوات العشاء تختفي بعد يومها دائماً.
+function retention_() {
+  const d = k => { const n = parseInt(prop(k), 10); return n >= 0 && n <= 60 ? n : 14; };
+  return { wedding: d('RETAIN_WEDDING'), condolence: d('RETAIN_CONDOLENCE'), dinner: 0 };
+}
+// العامة: الأعمدة المعتمدة والمعرّف فقط، بلا أرقام صفوف، وبلا المنتهي (المناسبات حسب retention_ بعد نهايتها كما يعرضها التطبيق)
 function publicData() {
-  const t = today_(), cut = addDays(t, -14);
-  const res = { ok: true, at: now_() };
+  const t = today_(), keep = retention_();
+  const res = { ok: true, at: now_(), rev: Number(prop('PUBLIC_REV') || 0), retain: keep };
   Object.keys(SECTIONS).forEach(k => {
     let rows = readRows(k);
     if (k === 'events') rows = rows.filter(r => {
@@ -443,7 +495,7 @@ function publicData() {
       const kind = String(v[0] || '');
       const isInv = /^دعوة|عشا|عزيم|غدا|ريوق|قهو/.test(kind) && !/عزا/.test(kind);
       let e = normDate(v[4]) || s; if (/عزا/.test(kind)) e = addDays(s, 2);
-      return isInv ? s >= t : e >= cut;
+      return isInv ? s >= t : e >= addDays(t, -(/عزا/.test(kind) ? keep.condolence : keep.wedding));
     });
     if (k === 'ads') rows = rows.filter(r => {
       const v = r.v;
@@ -486,26 +538,114 @@ function runAction(req, ctx) {
 
   if (a === 'upload') { const lock = LockService.getScriptLock(); lock.waitLock(15000); try { return upload(req); } finally { lock.releaseLock(); } }
   if (['append', 'update', 'delete', 'restore', 'apology'].indexOf(a) < 0) return { ok: false, error: 'bad' };
+  if (prop('MAINTENANCE') === 'on') return { ok: false, error: 'maintenance', reason: 'يجري استرجاع نسخة احتياطية الآن. أعد المحاولة بعد دقائق.' };
 
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
-    // رقم العملية: الطلب نفسه إذا وصل مرة ثانية (إعادة محاولة بعد انتهاء الوقت أو ضغط مزدوج) يعيد النتيجة الأولى ولا يحفظ شيئاً
-    const opKey = /^[\w-]{8,64}$/.test(String(req.opId || '')) ? 'op_' + req.opId : '';
-    const cache = CacheService.getScriptCache();
-    if (opKey) {
-      const prev = cache.get(opKey);
-      if (prev) { const p = JSON.parse(prev); p.replayed = true; return p; }
+    // رقم العملية: الطلب نفسه إذا وصل مرة ثانية (ضغط مزدوج، أو إعادة محاولة بعد انقطاع) يعيد النتيجة الأولى ولا يحفظ شيئاً.
+    // يُحفظ في CacheService للسرعة، وفي ورقة «سجل أرقام العمليات» الدائمة، ومربوط ببصمة محتوى الطلب.
+    const opId = /^[\w-]{8,64}$/.test(String(req.opId || '')) ? String(req.opId) : '';
+    const fp = opId ? opFingerprint_(req) : '';
+    if (opId) {
+      const prev = opLookup_(opId);
+      if (prev) {
+        if (prev.fp !== fp) return { ok: false, error: 'opconflict', reason: 'رقم العملية استُخدم لطلب مختلف' };
+        if (prev.res) { const p = JSON.parse(prev.res); p.replayed = true; return p; }
+        // توقفت العملية السابقة بعد بدئها وقبل تسجيل نتيجتها: نتحقق هل اكتملت فعلاً
+        const done = opRecover_(a, req, prev);
+        if (done) { opFinish_(opId, prev.row, done, fp); done.replayed = true; return done; }
+      }
     }
+    const opRow = opId ? opStart_(opId, fp, a, req, ctx) : 0;
     const res = writeAction(a, req, ctx);
-    if (opKey && res && res.ok) { try { cache.put(opKey, JSON.stringify(res), 21600); } catch (e) { logError('opCache', e); } }
+    if (opId) opFinish_(opId, opRow, res, fp);
+    if (res && res.ok) bumpPublicRev_();
     return res;
   } finally {
     lock.releaseLock();
   }
 }
 
-// يحدد السطر: بالمعرّف أولاً، وبرقم السطر مع التحقق من الاسم للنسخ القديمة من التطبيق (حتى ROWNUM_EDITS=off)
+// ---------- سجل أرقام العمليات (دائم، آخر 2000 عملية) ----------
+const OPS_SHEET = 'سجل أرقام العمليات';
+const OPS_HEADERS = ['الوقت', 'رقم العملية', 'البصمة', 'العملية', 'المعرّف', 'المشرف', 'الجلسة', 'النتيجة'];
+const OPS_KEEP = 2000;
+// بصمة المحتوى: نفس الرقم مع بيانات مختلفة يُرفض
+function opFingerprint_(req) {
+  const o = {};
+  ['action', 'sheet', 'id', 'row', 'ver', 'trashId', 'trashRow', 'mode', 'date', 'reason', 'name', 'allowDup'].forEach(k => { if (req[k] !== undefined) o[k] = req[k]; });
+  return sha256hex(JSON.stringify(o)).slice(0, 32);
+}
+function opLookup_(opId) {
+  const c = CacheService.getScriptCache().get('op_' + opId);
+  if (c) { try { const o = JSON.parse(c); if (o && o.fp) return o; } catch (e) {} }
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(OPS_SHEET);
+  if (!sh || sh.getLastRow() < 2) return null;
+  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, OPS_HEADERS.length).getValues();
+  for (let i = vals.length - 1; i >= 0; i--) {
+    if (String(vals[i][1]) === opId) return { row: i + 2, fp: String(vals[i][2]), action: String(vals[i][3]), id: String(vals[i][4]), res: String(vals[i][7] || '') };
+  }
+  return null;
+}
+// يُسجَّل قبل الكتابة: لو توقفت العملية في منتصفها يبقى أثرها
+function opStart_(opId, fp, a, req, ctx) {
+  try {
+    const sh = adminSheet(OPS_SHEET, OPS_HEADERS);
+    const r = sh.getLastRow() + 1;
+    // معرّف السجل الجديد يُحجز هنا، فيُعرف عند الاسترداد هل أُضيف السجل أم لا
+    if (a === 'append' && !isId(req.newId)) req.newId = newId();
+    sh.getRange(r, 1, 1, OPS_HEADERS.length).setNumberFormat('@').setValues([[now_(), opId, fp, a, String(req.id || req.newId || req.trashId || ''), String(ctx.admin || ''), String(ctx.sid || ''), '']]);
+    return r;
+  } catch (e) { logError('opStart', e); return 0; }
+}
+function opFinish_(opId, r, res, fp) {
+  const s = JSON.stringify(res || {});
+  try { if (res && res.ok) CacheService.getScriptCache().put('op_' + opId, JSON.stringify({ fp: fp, res: s }), 21600); } catch (e) { logError('opCache', e); }
+  try {
+    if (!r) return;
+    const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(OPS_SHEET);
+    if (!sh) return;
+    if (res && res.ok) sh.getRange(r, 8).setNumberFormat('@').setValue(s.slice(0, 45000));
+    else sh.deleteRow(r); // الطلب المرفوض لم يغيّر شيئاً، فيمكن إعادته بالرقم نفسه بعد التصحيح
+  } catch (e) { logError('opFinish', e); }
+}
+// عملية بدأت ولم تُسجَّل نتيجتها: هل وصل أثرها إلى البيانات؟
+function opRecover_(a, req, prev) {
+  try {
+    if (a === 'append' && isId(prev.id)) {
+      const sh = sheetFor(req.sheet, false);
+      const r = sh ? rowOfId(sh, idCol(sh, req.sheet, false), prev.id) : 0;
+      if (r) return { ok: true, row: r, id: prev.id };
+      req.newId = prev.id; // لم يُكتب: نكمل بنفس المعرّف المحجوز
+    }
+    if ((a === 'update') && req.id) {
+      const sh = sheetFor(req.sheet, false), S = sectionOf(req.sheet);
+      const r = sh ? rowOfId(sh, idCol(sh, req.sheet, false), String(req.id)) : 0;
+      if (r) {
+        const v = validateRow(req.sheet, req.row, { before: sh.getRange(r, 1, 1, S.fields.length).getValues()[0].map(x => unneutralize(cellText(x))) });
+        const cur = sh.getRange(r, 1, 1, S.fields.length).getValues()[0].map(x => unneutralize(cellText(x)));
+        if (!v.error && JSON.stringify(cur) === JSON.stringify(v.row.map(x => unneutralize(String(x))))) return { ok: true, id: String(req.id) };
+      }
+    }
+    if (a === 'delete' && req.id) {
+      const sh = sheetFor(req.sheet, false);
+      if (sh && !rowOfId(sh, idCol(sh, req.sheet, false), String(req.id))) return { ok: true, id: String(req.id) };
+    }
+  } catch (e) { logError('opRecover', e); }
+  return null;
+}
+function pruneOps_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(OPS_SHEET);
+  if (!sh) return;
+  const extra = sh.getLastRow() - 1 - OPS_KEEP;
+  if (extra > 0) sh.deleteRows(2, extra);
+}
+// رقم يزيد مع كل تغيير في البيانات: نسخة Cloudflare لا تُستبدل بنسخة أقدم منها
+function bumpPublicRev_() { try { PROPS.setProperty('PUBLIC_REV', String(Number(prop('PUBLIC_REV') || 0) + 1)); } catch (e) { logError('publicRev', e); } }
+
+// يحدد السطر بالمعرّف. معرّف مُرسَل غير موجود = رفض، بلا رجوع للاسم أو رقم الصف.
+// رقم السطر مع التحقق من الاسم يبقى فقط للنسخ القديمة من التطبيق التي لا ترسل معرّفاً، حتى ROWNUM_EDITS=off.
 function locateRow(sh, key, req) {
   const S = sectionOf(key);
   if (req.id !== undefined && req.id !== '') {
@@ -519,19 +659,47 @@ function locateRow(sh, key, req) {
   return r;
 }
 
+// ---------- السجلات المتشابهة ----------
+// تنبيه لا منع: نفس القسم ونفس المفتاح. صاحب الحرفتين والهاتف المشترك ليسا تكراراً.
+const norm_ = x => toLatin(String(x == null ? '' : x)).replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim().toLowerCase();
+const digits_ = x => toLatin(String(x == null ? '' : x)).replace(/\D/g, '');
+function dupKey_(key, v) {
+  if (key === 'events') return [norm_(v[0]), norm_(v[1]), normDate(v[3]) || norm_(v[3])].join('|');
+  if (key === 'diwaniyas') return [norm_(v[0]), digits_(v[2])].join('|');
+  if (key === 'ads') return [norm_(v[0]), normDate(v[2]) || norm_(v[2])].join('|');
+  if (key === 'services') return [norm_(v[0]), norm_(v[1]), digits_(v[2])].join('|');
+  const pi = sectionOf(key).fields.findIndex(f => f.t === 'phone');
+  return [norm_(v[0]), pi >= 0 ? digits_(v[pi]) : ''].join('|');
+}
+function findDuplicate_(key, row) {
+  const k = dupKey_(key, row);
+  if (!k.replace(/\|/g, '')) return null;
+  const hit = readRows(key).find(r => dupKey_(key, r.v) === k);
+  return hit ? labelOf(key, hit.v) : null;
+}
+
+const TRASH_ID_HEADER = 'معرّف الحذف';
+const APOLOGY_MODES = ['pause', 'date', 'cancel'];
+
 function writeAction(a, req, ctx) {
+  const ts = now_();
   if (a === 'append') {
     const v = validateRow(req.sheet, req.row);
     if (v.error) return { ok: false, error: v.error, field: v.field, reason: v.reason };
+    if (!req.allowDup) {
+      const dup = findDuplicate_(req.sheet, v.row);
+      if (dup) return { ok: false, error: 'duplicate', existing: dup, reason: 'يوجد سجل مشابه: «' + dup + '». إن كان سجلاً مختلفاً فأكّد الإضافة.' };
+    }
     const sh = sheetFor(req.sheet, true);
     ensureIds(req.sheet);
     const c = idCol(sh, req.sheet, true);
     const r = sh.getLastRow() + 1;
-    const id = newId();
+    const id = isId(req.newId) && !rowOfId(sh, c, req.newId) ? req.newId : newId();
     sh.getRange(r, 1, 1, v.row.length).setNumberFormat('@').setValues([v.row]);
     sh.getRange(r, c).setNumberFormat('@').setValue(id);
-    publishFiles(v.row);
-    return withLog({ ok: true, row: r, id: id }, 'إضافة', req.sheet, r, labelOf(req.sheet, v.row), null, v.row, ctx);
+    setMeta_(sh, metaCols(sh), r, 1, ts, ts);
+    const media = publishFiles(v.row);
+    return withLog(withMedia_({ ok: true, row: r, id: id, ver: 1 }, media), 'إضافة', req.sheet, r, labelOf(req.sheet, v.row), null, v.row, ctx);
   }
   if (a === 'update' || a === 'delete') {
     const sh = sheetFor(req.sheet, false);
@@ -540,6 +708,8 @@ function writeAction(a, req, ctx) {
     ensureIds(req.sheet);
     const r = locateRow(sh, req.sheet, req);
     if (!r) return { ok: false, error: 'changed' };
+    const m = metaCols(sh);
+    if (versionConflict_(sh, m, r, req)) return CONFLICT;
     const c = idCol(sh, req.sheet, false);
     const width = Math.max(sh.getLastColumn(), S.fields.length);
     const raw = sh.getRange(r, 1, 1, width).getValues()[0];
@@ -549,31 +719,45 @@ function writeAction(a, req, ctx) {
     if (a === 'delete') {
       const tr = adminSheet('المحذوفات', TRASH_HEADERS);
       if (!String(tr.getRange(1, 7).getValue())) tr.getRange(1, 7).setValue(ID_HEADER);
+      if (!String(tr.getRange(1, 8).getValue())) tr.getRange(1, 8).setValue(TRASH_ID_HEADER);
       const t = tr.getLastRow() + 1;
-      tr.getRange(t, 1, 1, 7).setNumberFormat('@').setValues([[now_(), String(req.sheet), nameFor(req.sheet), String(r), labelOf(req.sheet, before), JSON.stringify(full), id]]);
+      const trashId = newId();
+      tr.getRange(t, 1, 1, 8).setNumberFormat('@').setValues([[ts, String(req.sheet), nameFor(req.sheet), String(r), labelOf(req.sheet, before), JSON.stringify(full), id, trashId]]);
       sh.deleteRow(r);
-      unpublishFiles(before);
-      return withLog({ ok: true, id: id }, 'حذف', req.sheet, r, labelOf(req.sheet, before), before, null, ctx);
+      const media = unpublishIfUnused_(fileIdsIn(before));
+      return withLog(withMedia_({ ok: true, id: id, trashId: trashId }, media), 'حذف', req.sheet, r, labelOf(req.sheet, before), before, null, ctx);
     }
     const v = validateRow(req.sheet, req.row, { before: before });
     if (v.error) return { ok: false, error: v.error, field: v.field, reason: v.reason };
     // الأعمدة الإضافية بعد المعتمدة (ومنها المعرّف) تبقى كما هي
     sh.getRange(r, 1, 1, v.row.length).setNumberFormat('@').setValues([v.row]);
-    publishFiles(v.row);
+    const ver = m ? verOf_(raw[m.ver - 1]) + 1 : undefined;
+    setMeta_(sh, m, r, ver, '', ts);
+    // الصور التي أُزيلت من السجل تُلغى مشاركتها إن لم يستخدمها سجل منشور آخر
+    const kept = fileIdsIn(v.row);
+    const media = mergeMedia_(publishFiles(v.row), unpublishIfUnused_(fileIdsIn(before).filter(x => kept.indexOf(x) < 0)));
     // تغيّر الاسم أو التاريخ: الرابط القديم يبقى يفتح السجل نفسه
     const t = LINK_TYPES[req.sheet];
     if (t && id) {
       const oldH = legacyKey(req.sheet, before), newH = legacyKey(req.sheet, v.row);
       if (oldH !== newH && !legacyLinks()[t + ':' + oldH]) addLegacyLinks([{ t: t, h: oldH, key: req.sheet, id: id }]);
     }
-    return withLog({ ok: true, id: id }, 'تعديل', req.sheet, r, labelOf(req.sheet, v.row), before, v.row, ctx);
+    return withLog(withMedia_({ ok: true, id: id, ver: ver }, media), 'تعديل', req.sheet, r, labelOf(req.sheet, v.row), before, v.row, ctx);
   }
   if (a === 'restore') {
     const tr = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('المحذوفات');
-    const t = Number(req.trashRow);
-    if (!tr || !(t >= 2) || t > tr.getLastRow()) return { ok: false, error: 'changed' };
+    if (!tr || tr.getLastRow() < 2) return { ok: false, error: 'changed' };
+    let t = 0;
+    if (req.trashId) {
+      // بمعرّف عملية الحذف: لا يتأثر بترتيب الورقة ولا بحذف سطر آخر
+      const col = tr.getLastColumn() >= 8 ? tr.getRange(2, 8, tr.getLastRow() - 1, 1).getValues() : [];
+      for (let i = 0; i < col.length; i++) if (String(col[i][0]).trim() === String(req.trashId)) { t = i + 2; break; }
+    } else if (prop('ROWNUM_EDITS') !== 'off') {
+      t = Number(req.trashRow);
+      if (!(t >= 2) || t > tr.getLastRow() || String(tr.getRange(t, 1).getValue()) !== String(req.expect || '')) t = 0;
+    }
+    if (!t) return { ok: false, error: 'changed' };
     const rec = tr.getRange(t, 1, 1, 7).getValues()[0];
-    if (String(rec[0]) !== String(req.expect || '')) return { ok: false, error: 'changed' };
     const key = String(rec[1]);
     if (!sectionOf(key)) return { ok: false, error: 'section' };
     let row;
@@ -587,18 +771,22 @@ function writeAction(a, req, ctx) {
     const r = sh.getLastRow() + 1;
     sh.getRange(r, 1, 1, row.length).setNumberFormat('@').setValues([row]);
     sh.getRange(r, c).setNumberFormat('@').setValue(id);
+    setMeta_(sh, metaCols(sh), r, 1, '', ts);
     tr.deleteRow(t);
-    publishFiles(row, true);
-    return withLog({ ok: true, row: r, id: id, key: key }, 'استرجاع', key, r, labelOf(key, row), null, row, ctx);
+    const media = publishFiles(row);
+    return withLog(withMedia_({ ok: true, row: r, id: id, key: key, ver: 1 }, media), 'استرجاع', key, r, labelOf(key, row), null, row, ctx);
   }
   if (a === 'apology') {
+    if (APOLOGY_MODES.indexOf(String(req.mode)) < 0) return { ok: false, error: 'invalid', field: 'الاعتذار', reason: 'نوع الاعتذار غير معروف' };
     const sh = sheetFor('diwaniyas', false);
     if (!sh) return { ok: false, error: 'notfound' };
-    const names = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues().map(x => String(x[0]).trim());
     const want = String(req.name || '').trim();
     let r = 0;
-    if (req.id) { ensureIds('diwaniyas'); r = rowOfId(sh, idCol(sh, 'diwaniyas', false), String(req.id)); }
-    if (!r) {
+    if (req.id) { ensureIds('diwaniyas'); r = rowOfId(sh, idCol(sh, 'diwaniyas', false), String(req.id)); if (!r) return { ok: false, error: 'notfound' }; }
+    else {
+      // نسخ التطبيق القديمة فقط (بلا معرّف)، حتى ROWNUM_EDITS=off
+      if (prop('ROWNUM_EDITS') === 'off') return { ok: false, error: 'notfound' };
+      const names = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues().map(x => String(x[0]).trim());
       r = Number(req.rowNum);
       if (!(r >= 2 && names[r - 2] === want)) {
         const hits = names.map((n, k) => n === want ? k : -1).filter(k => k >= 0);
@@ -607,6 +795,8 @@ function writeAction(a, req, ctx) {
         r = hits[0] + 2;
       }
     }
+    const m = metaCols(sh);
+    if (m && prop('VERSION_CHECK') !== 'off' && req.ver !== undefined && req.ver !== '' && Number(req.ver) !== verOf_(sh.getRange(r, m.ver).getValue())) return CONFLICT;
     const cell = sh.getRange(r, 10);
     const beforeVal = cellText(cell.getValue());
     let value = '';
@@ -615,16 +805,19 @@ function writeAction(a, req, ctx) {
       const today = today_();
       const old = String(beforeVal || '').split(/[،,;\s]+/).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= today);
       const nd = normDate(req.date);
-      if (req.date && !nd) return { ok: false, error: 'invalid', field: 'التاريخ', reason: 'تاريخ غير صحيح' };
-      if (nd && old.indexOf(nd) < 0) old.push(nd);
+      if (!nd) return { ok: false, error: 'invalid', field: 'التاريخ', reason: 'تاريخ غير صحيح' };
+      if (old.indexOf(nd) < 0) old.push(nd);
       value = old.sort().join('، ');
     }
     sh.getRange(r, 10, 1, 2).setNumberFormat('@').setValues([[value, req.mode === 'cancel' ? '' : neutralize(String(req.reason || '').slice(0, 200), 'text')]]);
-    return withLog({ ok: true, value: value, row: r }, req.mode === 'cancel' ? 'إلغاء اعتذار' : 'اعتذار', 'diwaniyas', r, want, [beforeVal], [value], ctx);
+    const ver = m ? verOf_(sh.getRange(r, m.ver).getValue()) + 1 : undefined;
+    setMeta_(sh, m, r, ver, '', ts);
+    const label = String(sh.getRange(r, 1).getValue()).trim();
+    return withLog({ ok: true, value: value, row: r, ver: ver }, req.mode === 'cancel' ? 'إلغاء اعتذار' : 'اعتذار', 'diwaniyas', r, label, [beforeVal], [value], ctx);
   }
   return { ok: false, error: 'bad' };
 }
-const TRASH_HEADERS = ['وقت الحذف', 'مفتاح القسم', 'القسم', 'رقم الصف الأصلي', 'السجل', 'البيانات', ID_HEADER];
+const TRASH_HEADERS = ['وقت الحذف', 'مفتاح القسم', 'القسم', 'رقم الصف الأصلي', 'السجل', 'البيانات', ID_HEADER, 'معرّف الحذف'];
 
 function labelOf(key, row) {
   const S = sectionOf(key);
@@ -681,8 +874,8 @@ function listTrash(req) {
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('المحذوفات');
   if (!sh || sh.getLastRow() < 2) return { ok: true, items: [], total: 0 };
   const total = sh.getLastRow() - 1;
-  const vals = sh.getRange(2, 1, total, 5).getValues();
-  let items = vals.map((v, i) => ({ row: i + 2, time: String(v[0]), key: String(v[1]), sheet: String(v[2]), label: String(v[4]) })).reverse();
+  const vals = sh.getRange(2, 1, total, Math.max(5, Math.min(sh.getLastColumn(), 8))).getValues();
+  let items = vals.map((v, i) => ({ row: i + 2, trashId: String(v[7] || ''), time: String(v[0]), key: String(v[1]), sheet: String(v[2]), label: String(v[4]) })).reverse();
   const q = String(req.q || '').trim();
   if (q) items = items.filter(x => (x.label + ' ' + x.sheet).indexOf(q) >= 0);
   const size = 50, page = Math.max(0, Number(req.page) || 0);
@@ -719,8 +912,9 @@ function tailHas(b, seq, within) {
   return false;
 }
 function mediaFolder_(pending) {
-  const it = DriveApp.getFoldersByName('صور دواوين الوفرة');
-  const main = it.hasNext() ? it.next() : DriveApp.createFolder('صور دواوين الوفرة');
+  const name = 'صور دواوين الوفرة' + envSuffix_();
+  const it = DriveApp.getFoldersByName(name);
+  const main = it.hasNext() ? it.next() : DriveApp.createFolder(name);
   if (!pending) return main;
   const p = main.getFoldersByName('معلّق');
   return p.hasNext() ? p.next() : main.createFolder('معلّق');
@@ -737,35 +931,75 @@ function upload(req) {
   const f = mediaFolder_(true).createFile(Utilities.newBlob(bytes.map(x => x > 127 ? x - 256 : x), req.type, name));
   return { ok: true, url: 'https://drive.google.com/file/d/' + f.getId() + '/view' };
 }
-// عند حفظ سجل: ملفاته المعلّقة تُنقل إلى المجلد المنشور وتصبح قابلة للعرض
+// ---------- دورة حياة الصور والفيديوهات ----------
+// المشاركة العامة (أي شخص معه الرابط) تُمنح وتُسحب فقط لملفات داخل مجلد «صور دواوين الوفرة» يملكها حساب المشروع.
+// أي ملف Drive آخر يظهر رابطه في حقل نصي لا يُلمس. كل فشل يُسجَّل في «سجل الأخطاء» ويُعاد في نتيجة الحفظ.
+// ملاحظة: سحب المشاركة لا يحذف نسخة سبق أن حفظها شخص على جهازه خارج التطبيق.
 const fileIdsIn = row => row.map(v => (String(v).match(/\/file\/d\/([\w-]{20,})/) || [])[1]).filter(Boolean);
-function publishFiles(row, alsoPublished) {
-  const ids = [];
-  row.forEach(v => { const m = String(v).match(/\/file\/d\/([\w-]{20,})/); if (m) ids.push(m[1]); });
-  if (!ids.length) return;
-  let pending, main;
-  ids.forEach(id => {
-    try {
-      const f = DriveApp.getFileById(id);
-      pending = pending || mediaFolder_(true); main = main || mediaFolder_(false);
-      const parents = f.getParents();
-      let isPending = false;
-      while (parents.hasNext()) if (parents.next().getId() === pending.getId()) isPending = true;
-      if (!isPending) { if (alsoPublished) f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); return; }
-      f.moveTo(main);
-      f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-    } catch (err) { logError('publishFiles', err); }
-  });
+// الملف إن كان من ملفات التطبيق (داخل مجلده ومملوكاً لحساب المشروع)، وإلا null
+function appFile_(id) {
+  let f;
+  try { f = DriveApp.getFileById(id); } catch (e) { return null; }
+  try { if (f.isTrashed && f.isTrashed()) return null; } catch (e) {}
+  try {
+    const me = Session.getEffectiveUser().getEmail();
+    const owner = f.getOwner && f.getOwner();
+    if (owner && me && owner.getEmail() !== me) return null;
+  } catch (e) { return null; }
+  const main = mediaFolder_(false), pending = mediaFolder_(true);
+  const ps = f.getParents();
+  let where = '';
+  while (ps.hasNext()) { const p = ps.next().getId(); if (p === pending.getId()) where = 'pending'; else if (p === main.getId() && !where) where = 'main'; }
+  return where ? { f: f, where: where, main: main } : null;
 }
-// عند حذف سجل: تُلغى المشاركة العامة لصوره، إلا صورة يستخدمها سجل آخر. الملف نفسه لا يُحذف.
-function unpublishFiles(row) {
-  const ids = fileIdsIn(row);
-  if (!ids.length) return;
-  const used = new Set();
-  Object.keys(SECTIONS).forEach(k => readRows(k).forEach(r => fileIdsIn(r.v).forEach(id => used.add(id))));
-  ids.filter(id => !used.has(id)).forEach(id => {
-    try { DriveApp.getFileById(id).setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (err) { logError('unpublishFiles', err); }
+const withMedia_ = (res, m) => { if (m && m.failed && m.failed.length) res.mediaWarning = m.failed.length; return res; };
+const mergeMedia_ = (a, b) => ({ failed: (a.failed || []).concat(b.failed || []) });
+// عند حفظ سجل: ملفاته المعلّقة تُنقل إلى المجلد المنشور، وكل ملفات التطبيق فيه تصبح قابلة للعرض
+function publishFiles(row) {
+  const failed = [];
+  fileIdsIn(row).forEach(id => {
+    try {
+      const a = appFile_(id);
+      if (!a) return;
+      if (a.where === 'pending') a.f.moveTo(a.main);
+      a.f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    } catch (err) { failed.push(id); logError('publishFiles:' + id, err); }
   });
+  return { failed: failed };
+}
+// ملفات كل السجلات المنشورة الآن (بعد استبعاد المنتهي)
+function publishedFileIds_() {
+  const pub = publicData(), used = {};
+  Object.keys(SECTIONS).forEach(k => (pub[k] || []).forEach(r => fileIdsIn(r.v).forEach(id => { used[id] = 1; })));
+  return used;
+}
+// تُسحب المشاركة العامة لملفات التطبيق التي لم يعد يستخدمها أي سجل منشور. الملف نفسه لا يُحذف.
+function unpublishIfUnused_(ids) {
+  const failed = [];
+  if (!ids.length) return { failed: failed };
+  const used = publishedFileIds_();
+  ids.filter(id => !used[id]).forEach(id => {
+    try { const a = appFile_(id); if (a) a.f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); }
+    catch (err) { failed.push(id); logError('unpublishFiles:' + id, err); }
+  });
+  return { failed: failed };
+}
+// الصيانة اليومية: كل ملف في مجلد التطبيق المنشور مشترك فقط ما دام سجل منشور يستخدمه.
+// تنتهي مشاركة صور المناسبات والإعلانات المنتهية، وتعود إن عاد السجل منشوراً. MEDIA_EXPIRY=off يوقفها.
+function syncMediaSharing() {
+  if (prop('MEDIA_EXPIRY') === 'off') return { ok: true, skipped: 'off' };
+  const used = publishedFileIds_(), main = mediaFolder_(false), it = main.getFiles();
+  let shared = 0, unshared = 0, failed = 0;
+  while (it.hasNext()) {
+    const f = it.next();
+    try {
+      const want = !!used[f.getId()];
+      const now = f.getSharingAccess ? String(f.getSharingAccess()) === String(DriveApp.Access.ANYONE_WITH_LINK) : null;
+      if (want && now !== true) { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); shared++; }
+      if (!want && now !== false) { f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); unshared++; }
+    } catch (err) { failed++; logError('syncMediaSharing:' + f.getId(), err); }
+  }
+  return { ok: !failed, shared: shared, unshared: unshared, failed: failed };
 }
 // الملفات المعلّقة التي لم يُحفظ لها سجل خلال يومين تُنقل إلى سلة Drive (تُستعاد منها 30 يوماً)
 function cleanupPendingUploads() {
@@ -907,20 +1141,73 @@ function extractImage(req) {
 // ---------- النسخ الاحتياطي اليومي ----------
 const BACKUP_FOLDER = 'نسخ دواوين الوفرة الاحتياطية';
 const BACKUP_KEEP = 30;
+const MANIFEST_SHEET = 'بيان النسخة';
+// بيئة الاختبار (ENV=test) لها مجلد نسخ ومجلد صور خاصان بها، فلا تختلط بالإنتاج
+const envSuffix_ = () => (prop('ENV') === 'test' ? ' – اختبار' : '');
+// الأوراق التي تُنسخ وتُسترجع: الأقسام، والمحذوفات، والروابط القديمة، وسجل العمليات، وسجل نسخ الصور
+function restorableSheets_() { return Object.keys(SECTIONS).map(nameFor).filter(Boolean).concat(['المحذوفات', 'الروابط القديمة', 'سجل العمليات', 'نسخ الصور']); }
 function dailyBackup() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const it = DriveApp.getFoldersByName(BACKUP_FOLDER);
-  const folder = it.hasNext() ? it.next() : DriveApp.createFolder(BACKUP_FOLDER);
-  DriveApp.getFileById(ss.getId()).makeCopy('دواوين الوفرة - نسخة ' + now_().slice(0, 16), folder);
+  const folder = backupFolder_();
+  checkBackupFolder_(folder);
+  // الصور الجديدة تُنسخ أولاً، فتدخل في «نسخ الصور» قبل أخذ نسخة الجدول، وتستطيع النسخة استعادتها لاحقاً
+  try { mediaBackup(); } catch (e) { logError('mediaBackup', e); }
+  // كل ما كُتب في الجدول يُثبَّت قبل النسخ: Apps Script يؤجّل الكتابة، ونسخ الملف لا ينتظرها (وُجد في تجربة الاسترجاع)
+  SpreadsheetApp.flush();
+  // عدد السطور يُعدّ من الجدول نفسه قبل النسخ، فإن نقصت النسخة عنه ظهر ذلك فوراً وعند الاسترجاع
+  const counts = sheetCounts_(ss);
+  const copy = DriveApp.getFileById(ss.getId()).makeCopy('دواوين الوفرة - نسخة ' + now_().slice(0, 16), folder);
+  try {
+    const book = SpreadsheetApp.openById(copy.getId());
+    writeManifest_(book, counts);
+    const check = verifyBackup_(book);
+    if (!check.ok) logError('dailyBackup', 'النسخة الاحتياطية غير مكتملة: ' + check.problems.join('، '));
+  } catch (e) { logError('backupManifest', e); }
   const files = [];
   const fit = folder.getFiles();
   while (fit.hasNext()) files.push(fit.next());
   files.sort((a, b) => b.getDateCreated() - a.getDateCreated());
   files.slice(BACKUP_KEEP).forEach(f => f.setTrashed(true));
   try { cleanupPendingUploads(); } catch (e) { logError('cleanupPendingUploads', e); }
-  try { pruneSessions(); flushPendingLogs(); } catch (e) { logError('dailyMaintenance', e); }
+  try { pruneSessions(); flushPendingLogs(); pruneOps_(); } catch (e) { logError('dailyMaintenance', e); }
   try { const l = LockService.getScriptLock(); if (l.tryLock(10000)) { try { Object.keys(SECTIONS).forEach(ensureIds); } finally { l.releaseLock(); } } } catch (e) { logError('dailyIds', e); }
-  try { mediaBackup(); } catch (e) { logError('mediaBackup', e); }
+  try { const r = syncMediaSharing(); if (r.failed) logError('syncMediaSharing', 'فشل تعديل مشاركة ' + r.failed + ' ملف'); } catch (e) { logError('syncMediaSharing', e); }
+}
+function sheetCounts_(book) {
+  const o = {};
+  restorableSheets_().forEach(n => { const s = book.getSheetByName(n); o[n] = s ? Math.max(s.getLastRow() - 1, 0) : 0; });
+  return o;
+}
+// counts: عدد السطور في الجدول الأصلي وقت النسخ
+function writeManifest_(book, counts) {
+  let m = book.getSheetByName(MANIFEST_SHEET);
+  if (!m) m = book.insertSheet(MANIFEST_SHEET);
+  const c = counts || sheetCounts_(book);
+  const rows = [['الورقة', 'عدد السطور']].concat(restorableSheets_().map(n => [n, String(c[n] || 0)]));
+  rows.push(['__الوقت', now_()]);
+  rows.push(['__رقم البيانات', String(prop('PUBLIC_REV') || 0)]);
+  m.getRange(1, 1, rows.length, 2).setNumberFormat('@').setValues(rows);
+}
+// مكتملة إذا طابق عدد السطور في كل ورقة ما كُتب في البيان. النسخ الأقدم من المرحلة السادسة بلا بيان: تُقبل مع تنبيه.
+function verifyBackup_(book) {
+  const m = book.getSheetByName(MANIFEST_SHEET);
+  if (!m || m.getLastRow() < 2) return { ok: true, legacy: true, problems: [] };
+  const problems = [];
+  m.getRange(2, 1, m.getLastRow() - 1, 2).getValues().forEach(r => {
+    const n = String(r[0]);
+    if (n.indexOf('__') === 0) return;
+    const s = book.getSheetByName(n), have = s ? Math.max(s.getLastRow() - 1, 0) : 0;
+    if (have !== Number(r[1])) problems.push(n + ': المتوقع ' + r[1] + ' والموجود ' + have);
+  });
+  return { ok: !problems.length, legacy: false, problems: problems };
+}
+// مجلد النسخ يجب ألا يكون مشتركاً مع أحد
+function checkBackupFolder_(folder) {
+  try {
+    const acc = folder.getSharingAccess ? String(folder.getSharingAccess()) : 'PRIVATE';
+    if (acc !== String(DriveApp.Access.PRIVATE)) { logError('backupFolder', 'مجلد النسخ الاحتياطية مشترك (' + acc + '). اجعله خاصاً.'); return false; }
+  } catch (e) { logError('backupFolder', e); }
+  return true;
 }
 function setupDailyBackup() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'dailyBackup').forEach(t => ScriptApp.deleteTrigger(t));
@@ -933,8 +1220,9 @@ function setupDailyBackup() {
 // MEDIA_BACKUP=off يوقفه. يتوقف تلقائياً إذا تجاوزت مساحة Drive المستخدمة 80%.
 const MEDIA_HEADERS = ['الوقت', 'الملف الأصلي', 'النسخة', 'القسم', 'المعرّف', 'اسم الملف'];
 function backupFolder_(sub) {
-  const it = DriveApp.getFoldersByName(BACKUP_FOLDER);
-  const root = it.hasNext() ? it.next() : DriveApp.createFolder(BACKUP_FOLDER);
+  const name = BACKUP_FOLDER + envSuffix_();
+  const it = DriveApp.getFoldersByName(name);
+  const root = it.hasNext() ? it.next() : DriveApp.createFolder(name);
   if (!sub) return root;
   const s = root.getFoldersByName(sub);
   return s.hasNext() ? s.next() : root.createFolder(sub);
@@ -980,7 +1268,7 @@ function weeklyEmailBackup() {
     to: to,
     subject: 'نسخة احتياطية أسبوعية – دواوين الوفرة – ' + day,
     body: 'مرفق نسخة كاملة من جدول دواوين الوفرة بتاريخ ' + day + '.\nاحتفظ بهذا البريد ولا تحذفه.\n\nعدد السجلات:\n' + counts +
-      '\n\nالصور محفوظة في Google Drive داخل مجلد «' + BACKUP_FOLDER + '/الصور».',
+      '\n\nالصور محفوظة في Google Drive داخل مجلد «' + BACKUP_FOLDER + envSuffix_() + '/الصور».',
     attachments: [blob]
   });
   console.log('أُرسلت النسخة الأسبوعية إلى ' + to);
@@ -996,38 +1284,123 @@ function setupBackups() {
 }
 
 // ---------- الاسترجاع من نسخة احتياطية ----------
-// ضع رابط النسخة في الخاصية RESTORE_FROM ثم شغّل restoreFromBackup. تُؤخذ نسخة من الوضع الحالي أولاً،
-// ثم تُستبدل أوراق الأقسام و«المحذوفات» و«الروابط القديمة» بما في النسخة، والقيم تبقى نصاً.
+// ضع رابط النسخة في الخاصية RESTORE_FROM ثم شغّل restoreFromBackup:
+//   1. يتحقق من اكتمال النسخة (بيان النسخة) ويرفض الناقصة.
+//   2. يأخذ نسخة من الوضع الحالي، ويوقف الحفظ من الإدارة (MAINTENANCE=on) طوال العملية.
+//   3. يكتب كل الأوراق في أوراق مؤقتة أولاً. أي خطأ هنا: تُحذف المؤقتة ولا يتغير شيء.
+//   4. يبدّل الأوراق دفعة واحدة. «سجل العمليات» الحالي لا يُحذف: يبقى باسم «سجل العمليات – قبل الاسترجاع ...».
+//   5. يعيد الصور والفيديوهات المفقودة من «نسخ الصور» ويربط السجلات بالملفات الجديدة.
+// التراجع: كرر الخطوات بالنسخة «دواوين الوفرة - قبل الاسترجاع ...».
+const TMP_PREFIX = '~استرجاع~ ', OLD_PREFIX = '~قديم~ ';
 function restoreFromBackup() {
   const src = prop('RESTORE_FROM');
-  const m = src.match(/[-\w]{25,}/);
-  if (!m) { console.log('ضع رابط النسخة الاحتياطية في الخاصية RESTORE_FROM أولاً'); return { ok: false }; }
-  const from = SpreadsheetApp.openById(m[0]);
+  const mm = src.match(/[-\w]{25,}/);
+  if (!mm) { console.log('ضع رابط النسخة الاحتياطية في الخاصية RESTORE_FROM أولاً'); return { ok: false }; }
+  const from = SpreadsheetApp.openById(mm[0]);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   if (from.getId() === ss.getId()) { console.log('هذا هو الجدول نفسه، اختر نسخة احتياطية'); return { ok: false }; }
+  const check = verifyBackup_(from);
+  if (!check.ok) { console.log('النسخة غير مكتملة، لم يُسترجع شيء:\n' + check.problems.join('\n')); return { ok: false, problems: check.problems }; }
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
+  PROPS.setProperty('MAINTENANCE', 'on');
+  const stamp = now_().slice(0, 16);
+  const tmps = [];
   try {
-    DriveApp.getFileById(ss.getId()).makeCopy('دواوين الوفرة - قبل الاسترجاع ' + now_().slice(0, 16), backupFolder_());
-    const names = Object.keys(SECTIONS).map(nameFor).filter(Boolean).concat(['المحذوفات', 'الروابط القديمة']);
-    const report = [];
-    names.forEach(name => {
-      const s = from.getSheetByName(name);
-      if (!s) return;
-      let d = ss.getSheetByName(name);
-      if (!d) { d = ss.insertSheet(name); d.setRightToLeft(true); }
-      const rows = s.getLastRow(), cols = s.getLastColumn();
-      d.clearContents();
-      if (rows && cols) {
-        const vals = s.getRange(1, 1, rows, cols).getValues().map(r => r.map(c => cellText(c)));
-        d.getRange(1, 1, rows, cols).setNumberFormat('@').setValues(vals);
-      }
-      report.push(name + ': ' + Math.max(rows - 1, 0));
+    SpreadsheetApp.flush();
+    DriveApp.getFileById(ss.getId()).makeCopy('دواوين الوفرة - قبل الاسترجاع ' + stamp, backupFolder_());
+    // 3. الكتابة في أوراق مؤقتة
+    const plan = [];
+    try {
+      restorableSheets_().forEach(name => {
+        const s = from.getSheetByName(name);
+        if (!s) return;
+        const old = ss.getSheetByName(TMP_PREFIX + name); if (old) ss.deleteSheet(old);
+        const t = ss.insertSheet(TMP_PREFIX + name); t.setRightToLeft(true); tmps.push(t);
+        const rows = s.getLastRow(), cols = s.getLastColumn();
+        if (rows && cols) t.getRange(1, 1, rows, cols).setNumberFormat('@').setValues(s.getRange(1, 1, rows, cols).getValues().map(r => r.map(c => cellText(c))));
+        if (t.getLastRow() !== rows) throw new Error('عدد السطور لا يطابق في ' + name);
+        plan.push({ name: name, tmp: t, n: Math.max(rows - 1, 0) });
+      });
+    } catch (err) {
+      tmps.forEach(t => { try { ss.deleteSheet(t); } catch (e) {} });
+      logError('restore:copy', err);
+      console.log('توقف الاسترجاع قبل أي تغيير: ' + err.message);
+      return { ok: false, error: 'copy' };
+    }
+    // 4. التبديل، مع إرجاع الأسماء إن فشل في منتصفه
+    const swapped = [];
+    try {
+      plan.forEach(p => {
+        const x = { p: p, cur: ss.getSheetByName(p.name), curMoved: false, tmpMoved: false };
+        swapped.push(x);
+        if (x.cur) { x.cur.setName(OLD_PREFIX + p.name); x.curMoved = true; }
+        p.tmp.setName(p.name); x.tmpMoved = true;
+      });
+    } catch (err) {
+      swapped.reverse().forEach(x => { try { if (x.tmpMoved) x.p.tmp.setName(TMP_PREFIX + x.p.name); if (x.curMoved) x.cur.setName(x.p.name); } catch (e) {} });
+      tmps.forEach(t => { try { ss.deleteSheet(t); } catch (e) {} });
+      logError('restore:swap', err);
+      console.log('توقف الاسترجاع وأُعيدت الأوراق كما كانت: ' + err.message);
+      return { ok: false, error: 'swap' };
+    }
+    swapped.forEach(x => {
+      if (!x.cur) return;
+      if (x.p.name === 'سجل العمليات') x.cur.setName('سجل العمليات – قبل الاسترجاع ' + stamp);
+      else ss.deleteSheet(x.cur);
     });
+    Object.keys(SECTIONS).forEach(k => { try { ensureIds(k); } catch (e) { logError('restore:ids', e); } });
+    // 5. الصور
+    const media = restoreMedia_();
+    bumpPublicRev_();
+    const report = plan.map(p => p.name + ': ' + p.n);
+    report.push('الصور: سليمة ' + media.ok + '، أُعيدت ' + media.restored + '، مفقودة بلا نسخة ' + media.missing);
+    if (check.legacy) report.push('تنبيه: النسخة أقدم من بيان النسخ، فلم يُتحقق من اكتمالها');
+    logOp('استرجاع نسخة احتياطية', '', '', from.getName(), null, report, { admin: 'المشرف', sid: 'editor' });
     console.log('تم الاسترجاع من «' + from.getName() + '»\n' + report.join('\n'));
     PROPS.deleteProperty('RESTORE_FROM');
-    return { ok: true, report: report };
-  } finally { lock.releaseLock(); }
+    return { ok: true, report: report, media: media };
+  } finally {
+    PROPS.deleteProperty('MAINTENANCE');
+    lock.releaseLock();
+  }
+}
+// كل ملف يستخدمه سجل ولم يعد موجوداً في Drive: يُنسخ من «نسخ الصور» إلى مجلد التطبيق ويُستبدل رابطه في السجل
+function restoreMedia_() {
+  const res = { ok: 0, restored: 0, missing: 0 };
+  const man = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('نسخ الصور');
+  const copies = {};
+  if (man && man.getLastRow() >= 2) man.getRange(2, 1, man.getLastRow() - 1, MEDIA_HEADERS.length).getValues().forEach(r => { copies[String(r[1])] = { copy: String(r[2]), name: String(r[5]) }; });
+  const alive = id => { try { const f = DriveApp.getFileById(id); return !(f.isTrashed && f.isTrashed()); } catch (e) { return false; } };
+  const remap = {};
+  Object.keys(SECTIONS).forEach(k => {
+    const sh = sheetFor(k, false);
+    if (!sh || sh.getLastRow() < 2) return;
+    const n = sectionOf(k).fields.length;
+    const rng = sh.getRange(2, 1, sh.getLastRow() - 1, n);
+    const vals = rng.getValues();
+    let changed = false;
+    vals.forEach(row => row.forEach((cell, j) => {
+      fileIdsIn([cell]).forEach(id => {
+        if (remap[id] === undefined) {
+          if (alive(id)) { remap[id] = id; res.ok++; }
+          else if (copies[id] && alive(copies[id].copy)) {
+            try {
+              const nf = DriveApp.getFileById(copies[id].copy).makeCopy(copies[id].name || id, mediaFolder_(false));
+              nf.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+              remap[id] = nf.getId(); res.restored++;
+            } catch (e) { remap[id] = id; res.missing++; logError('restoreMedia:' + id, e); }
+          } else { remap[id] = id; res.missing++; logError('restoreMedia', 'لا توجد نسخة للملف ' + id); }
+        }
+        if (remap[id] !== id) { row[j] = String(row[j]).split(id).join(remap[id]); changed = true; }
+      });
+    }));
+    if (changed) rng.setNumberFormat('@').setValues(vals.map(r => r.map(c => cellText(c))));
+  });
+  // الملفات الجديدة تُسجَّل في «نسخ الصور» لتُعرف نسختها في المرة القادمة
+  const add = Object.keys(remap).filter(id => remap[id] !== id).map(id => [now_(), remap[id], copies[id].copy, 'استرجاع', '', copies[id].name]);
+  if (add.length) adminSheet('نسخ الصور', MEDIA_HEADERS).getRange(man.getLastRow() + 1, 1, add.length, MEDIA_HEADERS.length).setNumberFormat('@').setValues(add);
+  return res;
 }
 
 // ---------- نقل البيانات (المرحلة الثانية) ----------
@@ -1084,6 +1457,57 @@ function verifyIds() {
   if (orphan) problems.push('روابط قديمة لسجلات لم تعد موجودة: ' + orphan + ' (طبيعي إذا حُذفت السجلات نهائياً)');
   console.log(problems.length ? 'ملاحظات (' + problems.length + '):\n' + problems.slice(0, 50).join('\n') : 'سليم: ' + total + ' سجل، وكل المعرّفات فريدة، وكل الروابط القديمة مسجّلة');
   return { ok: !problems.filter(p => p.indexOf('طبيعي') < 0).length, total: total, problems: problems };
+}
+
+// ---------- نقل البيانات (المرحلة السادسة): الإصدار وتاريخ الإنشاء والتعديل ----------
+// migrateMetaDryRun: يعدّ فقط. migrateMeta: يضيف الأعمدة الثلاثة بعد «المعرّف» في كل ورقة قسم، ويضع الإصدار 1 لكل سجل.
+// تاريخ إنشاء السجلات القديمة غير معروف فيبقى فارغاً (لا يُخترع). لا يغيّر أي عمود آخر. تشغيله مرة ثانية لا يغيّر شيئاً.
+function migrateMetaDryRun() { return migrateMeta_(true); }
+function migrateMeta() { return migrateMeta_(false); }
+function migrateMeta_(dry) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const lines = [];
+    Object.keys(SECTIONS).forEach(k => {
+      const sh = sheetFor(k, false);
+      if (!sh) { lines.push((nameFor(k) || k) + ': لا توجد ورقة'); return; }
+      if (!dry) ensureIds(k);
+      const has = metaCols(sh);
+      const n = Math.max(sh.getLastRow() - 1, 0);
+      if (has) { lines.push((nameFor(k) || k) + ': الأعمدة موجودة (' + n + ' سجل)'); return; }
+      lines.push((nameFor(k) || k) + ': ' + (dry ? 'ستُضاف الأعمدة الثلاثة لـ ' : 'أُضيفت الأعمدة الثلاثة لـ ') + n + ' سجل');
+      if (dry) return;
+      const c = idCol(sh, k, true);
+      const start = Math.max(sh.getLastColumn(), c) + 1;
+      sh.getRange(1, start, 1, 3).setValues([META_HEADERS]).setFontWeight('bold').setFontColor('#ffffff').setBackground('#5B6760');
+      if (n) sh.getRange(2, start, n, 3).setNumberFormat('@').setValues(Array.from({ length: n }, () => ['1', '', '']));
+      try { sh.getRange(1, start, sh.getMaxRows(), 3).protect().setDescription('الإصدار والتواريخ: لا تعدّلها').setWarningOnly(true); } catch (e) { logError('migrateMeta:protect', e); }
+    });
+    console.log((dry ? 'معاينة فقط، لم يتغير شيء:\n' : 'تم:\n') + lines.join('\n'));
+    if (!dry) bumpPublicRev_();
+    return { ok: true, lines: lines };
+  } finally { lock.releaseLock(); }
+}
+
+// تقرير الأمان: يكتب في السجل حالة كل إعداد مهم، دون إظهار أي قيمة سرية
+function securityReport() {
+  const lines = [];
+  const mark = (ok, text) => lines.push((ok ? '✓ ' : '✗ ') + text);
+  mark(prop('GATEWAY_SECRET').length >= 32, 'مفتاح البوابة موجود وطوله 32 خانة على الأقل');
+  mark(!legacyAllowed_(), 'الطريقة القديمة مقفلة' + (legacyAllowed_() ? ' (مفتوحة لأن ENV=test و LEGACY_PIN=on)' : ''));
+  mark(!!(prop('PIN_HASH') || prop('PIN')), 'رمز الإدارة مضبوط');
+  mark(!prop('PIN') || !!prop('PIN_HASH'), 'رمز الإدارة محفوظ ملخّصاً (لا نصاً)');
+  mark(prop('ROWNUM_EDITS') === 'off', 'التعديل برقم السطر مغلق (ROWNUM_EDITS=off)');
+  mark(prop('VERSION_CHECK') !== 'off', 'فحص الإصدار عند الحفظ مفعّل');
+  mark(prop('MAINTENANCE') !== 'on', 'لا يوجد استرجاع معلّق (MAINTENANCE)');
+  mark(prop('ENV') !== 'test', 'هذه بيئة الإنتاج (ENV غير test)');
+  try { mark(checkBackupFolder_(backupFolder_()), 'مجلد النسخ الاحتياطية خاص'); } catch (e) { mark(false, 'مجلد النسخ الاحتياطية: ' + e.message); }
+  const trig = ScriptApp.getProjectTriggers().map(t => t.getHandlerFunction());
+  mark(trig.indexOf('dailyBackup') >= 0, 'موعد النسخة اليومية موجود');
+  mark(trig.indexOf('weeklyEmailBackup') >= 0, 'موعد النسخة الأسبوعية موجود');
+  console.log(lines.join('\n'));
+  return lines;
 }
 
 // ---------- إعداد لمرة واحدة ----------

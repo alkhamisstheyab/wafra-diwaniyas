@@ -27,13 +27,13 @@ function eventCard(ev){const st=evStatus(ev);const d=parse(ev.startDate);const i
     el("div",{class:"datebox"},el("b",{text:String(d.getDate())}),el("span",{text:fmtMonth.format(d)})),
     el("div",{class:"body"},chips,el("h3",{text:(isC?"عزاء المرحوم/ة ":isD?"دعوة "+itypeOf(ev)+": ":"زواج ")+ev.person}),isC?el("div",{class:"verse",text:"إنا لله وإنا إليه راجعون"}):null,isD&&ev.reason?el("div",{class:"reason",text:"بمناسبة "+ev.reason}):null,
       el("div",{class:"hijri",text:hijri(ev.startDate)}),facts,actions))}
-function renderEvents(){const out=$("#eventsOut");out.replaceChildren();const t=todayStr(),cut=addDays(t,-14);
+function renderEvents(){const out=$("#eventsOut");out.replaceChildren();const t=todayStr(),R=state.retain||{wedding:14,condolence:14},keep=e=>e.kind==="condolence"?R.condolence:R.wedding;
   const list=state.events.filter(e=>state.filter==="all"||e.kind===state.filter);
   const now=list.filter(e=>evStatus(e)==="now").sort((a,b)=>a.startDate.localeCompare(b.startDate));
   const soon=list.filter(e=>evStatus(e)==="soon").sort((a,b)=>a.startDate.localeCompare(b.startDate));
-  const past=list.filter(e=>e.kind!=="dinner"&&evStatus(e)==="past"&&e.endDate>=cut).sort((a,b)=>b.startDate.localeCompare(a.startDate));
+  const past=list.filter(e=>e.kind!=="dinner"&&evStatus(e)==="past"&&e.endDate>=addDays(t,-keep(e))).sort((a,b)=>b.startDate.localeCompare(a.startDate));
   $("#nEvents").textContent=state.events.filter(e=>evStatus(e)!=="past").length;
   if(!state.loaded.e){out.append(el("div",{class:"empty"},el("strong",{text:"جارٍ تحميل المناسبات…"})));return}
   if(!now.length&&!soon.length&&!past.length){out.append(el("div",{class:"empty"},el("strong",{text:state.filter==="wedding"?"لا توجد أفراح مسجّلة":state.filter==="dinner"?"لا توجد دعوات عشاء مسجّلة":state.filter==="condolence"?"لا توجد تعازي مسجّلة":"لا توجد مناسبات حالياً"}),"لإضافة عزاء أو فرح أو دعوة عشاء، اضغط «أرسل مناسبة» وستُضاف بعد المراجعة."));return}
   const group=(title,arr)=>{if(!arr.length)return;out.append(el("div",{class:"group"},el("h2",{text:title}),el("div",{class:"list"},...arr.map(eventCard))))};
-  group("اليوم والجارية",now);group("القادمة",soon);group("انتهت خلال الأسبوعين الماضيين",past)}
+  group("اليوم والجارية",now);group("القادمة",soon);group(R.wedding===14&&R.condolence===14?"انتهت خلال الأسبوعين الماضيين":"انتهت مؤخراً",past)}

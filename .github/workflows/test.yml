@@ -1,0 +1,45 @@
+# Runs every test on each push and pull request: the server and gateway tests, and the browser tests
+# on Chromium and on WebKit (the engine of Safari). Free for public repositories; no secrets are used
+# (everything runs against the simulated Apps Script, nothing reaches Google or Cloudflare).
+name: tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install (npm ci when the lock file is present)
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Print a newly made lock file (only until package-lock.json is committed)
+        if: matrix.browser == 'chromium'
+        run: if git ls-files --error-unmatch package-lock.json >/dev/null 2>&1; then echo "lock file committed"; else echo "LOCKSTART$(base64 -w0 package-lock.json)LOCKEND"; fi
+      - name: Install the browser
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: All tests (Chromium)
+        if: matrix.browser == 'chromium'
+        run: npm test
+      - name: Browser tests (WebKit)
+        if: matrix.browser == 'webkit'
+        run: BROWSER=webkit npm run test:e2e
+      - name: Keep the lock file and test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.browser }}
+          path: |
+            package-lock.json
+            tests/output/
+          if-no-files-found: ignore

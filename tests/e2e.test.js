@@ -6,7 +6,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('playwright');
+// BROWSER=webkit runs the same tests on WebKit (the engine of Safari); the default is Chromium
+const pw = require('playwright');
+const ENGINE = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
+// Playwright can intercept a service worker's own network requests only in Chromium, so the four offline-app tests
+// run there; on Safari the offline app was checked on a real iPhone (stages 3 and 5).
+const SW_SKIP = ENGINE === pw.webkit ? 'service-worker routing is Chromium-only in Playwright; checked on a real iPhone' : false;
 const { loadGas } = require('./helpers/gas-mock');
 
 const ROOT = path.join(__dirname, '..');
@@ -84,7 +89,7 @@ async function newPage(G, browserOpts = {}) {
     if (url.startsWith('https://drive.google.com/thumbnail')) return new Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), { headers: { 'content-type': 'image/png' } });
     throw new Error('unexpected fetch ' + url);
   };
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   openBrowsers.add(browser);
   const ctx = await browser.newContext(Object.assign({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Kuwait', locale: 'ar-KW' }, browserOpts));
   const page = await ctx.newPage();
@@ -94,12 +99,15 @@ async function newPage(G, browserOpts = {}) {
   page.on('console', m => { if (/Content Security Policy|Refused to/i.test(m.text())) log.csp.push(m.text()); });
   await ctx.route('**/*', async route => {
     const req = route.request();
+    if (/^(blob|data):/.test(req.url())) return route.continue(); // WebKit also routes in-page blob: and data: URLs
     const url = new URL(req.url());
     if (url.origin !== ORIGIN) { log.external.push(url.href); return route.abort(); } // nothing leaves the test (fonts, Google)
     if (/^\/(api|img|e|d|a)(\/|$)/.test(url.pathname)) {
       if (url.pathname.startsWith('/api/') && req.method() === 'POST') { try { log.posts.push(JSON.parse(req.postData() || '{}').action || url.pathname); } catch (e) {} }
       const headers = new Headers(await req.allHeaders());
       headers.set('cf-connecting-ip', '1.1.1.1');
+      // ...and does not show the cookies it sends: the harness adds them from the browser's own cookie store
+      if (ENGINE === pw.webkit && !headers.has('cookie')) { const ck = await ctx.cookies(req.url()); if (ck.length) headers.set('cookie', ck.map(c => c.name + '=' + c.value).join('; ')); }
       const request = new Request(req.url(), { method: req.method(), headers, body: ['GET', 'HEAD'].includes(req.method()) ? undefined : req.postDataBuffer() });
       const waits = [];
       const wu = p => waits.push(p);
@@ -112,6 +120,14 @@ async function newPage(G, browserOpts = {}) {
       const res = await mods.mw.onRequest({ request, env, next });
       await Promise.all(waits);
       const h = {}; res.headers.forEach((v, k) => { h[k] = v; });
+      // Playwright's WebKit ignores Set-Cookie on intercepted responses; the harness stores the same cookie itself
+      // (same name, value, flags and lifetime), so the page and the gateway behave as with a real server
+      if (ENGINE === pw.webkit && h['set-cookie']) {
+        const parts = h['set-cookie'].split(';').map(x => x.trim()), [name, ...val] = parts[0].split('='), value = val.join('=');
+        const maxAge = Number((parts.find(x => /^max-age=/i.test(x)) || '').split('=')[1]);
+        if (!value || maxAge === 0) await ctx.clearCookies({ name });
+        else await ctx.addCookies([{ name, value, domain: new URL(ORIGIN).hostname, path: '/', httpOnly: parts.some(x => /^httponly$/i.test(x)), secure: true, sameSite: 'Lax', expires: maxAge ? Math.floor(Date.now() / 1000) + maxAge : -1 }]);
+      }
       return route.fulfill({ status: res.status, headers: h, body: Buffer.from(await res.arrayBuffer()) });
     }
     if (G.files && G.files[url.pathname]) { const o = G.files[url.pathname]; return route.fulfill({ status: 200, headers: Object.assign({ 'content-type': o.type }, STATIC_HEADERS), body: o.body }); }
@@ -124,6 +140,16 @@ async function newPage(G, browserOpts = {}) {
   return { browser, ctx, page, log };
 }
 const open = async (page, hash) => { await page.goto(ORIGIN + '/' + (hash || '')); await page.waitForFunction(() => !/جارٍ التحميل|جارٍ تحميل/.test(document.body.innerText), null, { timeout: 15000 }); await page.waitForTimeout(300); };
+
+// a valid RGB PNG of the given size, built without any image library
+function makePng(w, h) {
+  const zlib = require('zlib');
+  const crc = b => { let c, t = []; for (let n = 0; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } let x = 0xffffffff; for (const v of b) x = t[(x ^ v) & 0xff] ^ (x >>> 8); return (x ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const raw = Buffer.alloc((w * 3 + 1) * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = y * (w * 3 + 1) + 1 + x * 3; raw[o] = 200; raw[o + 1] = 120 + y; raw[o + 2] = 40 + x; }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
 async function loginUI(page, pin) {
   await page.click('#adminIn');
   await page.fill('#pin-in', pin || PIN);
@@ -279,7 +305,7 @@ test('outage: first visit explains the problem; a returning visitor sees the las
   assert.ok((await page.innerText('#view-events')).includes('محمد سالم'));
   const fresh = await newPage(G);
   await fresh.page.goto(ORIGIN + '/'); await fresh.page.waitForTimeout(1500);
-  assert.match(await fresh.page.textContent('#statusNote'), /تعذّر تحميل البيانات/);
+  assert.match(await fresh.page.textContent('#statusNote'), /البيانات غير متاحة الآن/);
   await fresh.browser.close();
   await browser.close();
 });
@@ -327,7 +353,7 @@ test('stage 2: share links use the record id; an old link still opens its card',
   const G = makeServer();
   G.api.migrateIds();
   const { browser, page, ctx } = await newPage(G);
-  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
+  if (ENGINE === pw.chromium) await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
   await open(page);
   const sh = G.sheets['المناسبات'], c = sh.d[0].indexOf('المعرّف'), id = sh.d[1][c];
   assert.match(id, /^[0-9a-hjkmnp-tv-z]{10}$/);
@@ -432,7 +458,7 @@ test('stage 3: the page does not jump while data arrives (layout shift under 0.1
   await browser.close();
 });
 
-test('stage 3: the installed app opens without a connection', async () => {
+test('stage 3: the installed app opens without a connection', { skip: SW_SKIP }, async () => {
   const G = makeServer();
   const { browser, page, ctx } = await newPage(G);
   await open(page);
@@ -447,7 +473,7 @@ test('stage 3: the installed app opens without a connection', async () => {
   await browser.close();
 });
 
-test('stage 3: a new version reaches the phone on the first visit after it is published', async () => {
+test('stage 3: a new version reaches the phone on the first visit after it is published', { skip: SW_SKIP }, async () => {
   const G = makeServer();
   const { browser, page } = await newPage(G);
   await open(page);
@@ -459,7 +485,7 @@ test('stage 3: a new version reaches the phone on the first visit after it is pu
   await browser.close();
 });
 
-test('stage 3: admin requests are never stored by the service worker', async () => {
+test('stage 3: admin requests are never stored by the service worker', { skip: SW_SKIP }, async () => {
   const G = makeServer();
   const { browser, page } = await newPage(G);
   await open(page);
@@ -475,7 +501,7 @@ test('stage 3: admin requests are never stored by the service worker', async () 
   await browser.close();
 });
 
-test('stage 3: the emergency switch removes the service worker and its files from every phone', async () => {
+test('stage 3: the emergency switch removes the service worker and its files from every phone', { skip: SW_SKIP }, async () => {
   // Browsers fetch sw.js afresh on every visit (it is never cached: checked here) and install it when its bytes
   // change. The test browser cannot serve that update request, so this test starts from a phone that already holds
   // the saved files and receives the switched-off sw.js, which is exactly the state after the browser's update.
@@ -537,7 +563,7 @@ test('stage 4: one search box finds results in every section and opens the right
   await browser.close();
 });
 
-test('stage 4: readable text and comfortable buttons on a phone', async () => {
+test('stage 4/6: readable text and buttons of at least 44 x 44 on a phone', async () => {
   const G = makeServer();
   const { browser, page } = await newPage(G);
   await open(page);
@@ -546,8 +572,10 @@ test('stage 4: readable text and comfortable buttons on a phone', async () => {
     const small = await page.evaluate(() => [...document.querySelectorAll('body *')].filter(e => e.offsetParent && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()))
       .filter(e => !e.closest('.tab,.tabs')).map(e => [e.tagName + '.' + e.className, parseFloat(getComputedStyle(e).fontSize)]).filter(([, f]) => f < 15));
     assert.deepEqual(small, [], tab + ': text below 15px');
-    const tiny = await page.evaluate(() => [...document.querySelectorAll('button.btn, a.btn')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect().height).filter(h => h < 40));
-    assert.deepEqual(tiny, [], tab + ': buttons below 40px');
+    // stage 6: every visible button, tab and link-button is at least 44 x 44 CSS pixels
+    const tiny = await page.evaluate(() => [...document.querySelectorAll('button.btn, a.btn, .tabs button, .tab, .gs-item')].filter(e => e.offsetParent)
+      .map(e => { const b = e.getBoundingClientRect(); return [e.className + ' «' + e.textContent.trim().slice(0, 12) + '»', Math.round(b.width), Math.round(b.height)]; }).filter(([, w, h]) => w < 44 || h < 44));
+    assert.deepEqual(tiny, [], tab + ': buttons smaller than 44 x 44');
   }
   await browser.close();
 });
@@ -555,14 +583,16 @@ test('stage 4: readable text and comfortable buttons on a phone', async () => {
 test('stage 4: reading an image fills the form and frames the fields the reader was unsure of', async () => {
   const reply = { section: 'events', kind: 'wedding', person: 'سالم التجربة', family: 'آل تجربة', startDate: '2026-12-05', venue: 'صالة الوفرة', unclear: ['startDate', 'venue'] };
   const G = makeServer({ props: { GEMINI_KEY: 'k' }, fetch: () => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }] }) }) });
-  const { browser, page } = await newPage(G);
+  const { browser, page, log } = await newPage(G);
   page.setDefaultTimeout(15000);
   await open(page);
   await loginUI(page);
   await page.waitForSelector('#adminBar:not([hidden])'); await page.waitForTimeout(1200);
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  page.on('console', m => { if (process.env.E2E_DEBUG) console.log('CONSOLE', m.type(), m.text()); });
+  const png = makePng(64, 48); // a small but ordinary photo-sized image (1 x 1 images are not decoded by every engine)
   await page.setInputFiles('#readImgFile', { name: 'invite.png', mimeType: 'image/png', buffer: png });
-  await page.waitForFunction(() => document.querySelector('#e-person') && document.querySelector('#e-person').value === 'سالم التجربة', null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector('#e-person') && document.querySelector('#e-person').value === 'سالم التجربة', null, { timeout: 15000 })
+    .catch(async e => { console.log('DEBUG', JSON.stringify({ note: await page.textContent('#statusNote'), posts: log.posts, errors: log.errors })); throw e; });
   assert.equal(await page.inputValue('#e-start'), '2026-12-05');
   assert.deepEqual(await page.$$eval('.unclear', els => els.map(e => e.id).sort()), ['e-start', 'e-venue']);
   assert.match(await page.innerText('.unclear-note'), /التاريخ، المكان|المكان، التاريخ/);
@@ -610,5 +640,80 @@ test('stage 5: headings go down one level at a time (no jump from h1 to h3) in e
       return out; });
     assert.deepEqual(jumps, [], tab + ': heading level skipped');
   }
+  await browser.close();
+});
+
+test('stage 6: two devices edit the same record; the second is refused with a clear Arabic message and its form stays open', async () => {
+  const G = makeServer();
+  G.api.migrateIds(); G.api.migrateMeta();
+  const a = await newPage(G), b = await newPage(G);
+  for (const p of [a.page, b.page]) {
+    p.setDefaultTimeout(8000);
+    await open(p); await loginUI(p);
+    await p.waitForSelector('#adminBar:not([hidden])'); await p.waitForTimeout(1200);
+    await p.evaluate(() => { location.hash = 'services'; }); await p.waitForTimeout(300);
+    await p.locator('#svOut article').filter({ hasText: 'أبو علي' }).first().locator('button:has-text("تعديل")').click();
+    await p.waitForTimeout(300);
+  }
+  // the phone saves first
+  await a.page.fill('#s-name', 'أبو علي من الجوال');
+  await a.page.locator('#svForm button[type=submit]').first().click(); await a.page.waitForTimeout(1500);
+  // the computer, opened before that save, tries to save its own change
+  await b.page.fill('#s-name', 'أبو علي من الكمبيوتر');
+  await b.page.locator('#svForm button[type=submit]').first().click(); await b.page.waitForTimeout(1500);
+  const sh = G.sheets['الخدمات'];
+  assert.ok(sh.d.some(r => r[0] === 'أبو علي من الجوال'), 'the first save is kept');
+  assert.ok(!sh.d.some(r => r[0] === 'أبو علي من الكمبيوتر'), 'the second does not overwrite it');
+  assert.match(await b.page.textContent('#statusNote'), /تغيّر من جهاز آخر/);
+  assert.equal(await b.page.inputValue('#s-name'), 'أبو علي من الكمبيوتر', 'what was typed is not lost');
+  await a.browser.close(); await b.browser.close();
+});
+
+test('stage 6: a likely duplicate asks the admin first; cancelling adds nothing, confirming adds it; a shared phone only warns', async () => {
+  const G = makeServer();
+  G.api.migrateIds();
+  const { browser, page } = await newPage(G);
+  page.setDefaultTimeout(8000);
+  await open(page); await loginUI(page);
+  await page.waitForSelector('#adminBar:not([hidden])'); await page.waitForTimeout(1200);
+  const count = n => G.sheets['المناسبات'].d.filter(r => r[1] === n).length;
+  const asked = [];
+  const answerNext = yes => page.once('dialog', d => { asked.push(d.message()); yes ? d.accept() : d.dismiss(); });
+  const send = () => page.evaluate(() => api({ action: 'append', sheet: 'events', row: ['فرح', 'محمد سالم', 'آل سالم', '2026-11-29', '2026-11-29', 'صالة الوفرة', 'قطعة 3', '', '', '', '', '', '', '', '', ''] }).then(() => 'ok', e => e.code));
+  answerNext(false);
+  assert.equal(await send(), 'duplicate');
+  assert.match(asked[0], /يوجد سجل مشابه/);
+  assert.equal(count('محمد سالم'), 1, 'cancelled: nothing added');
+  answerNext(true);
+  assert.equal(await send(), 'ok');
+  assert.equal(count('محمد سالم'), 2, 'confirmed: added once');
+  // services: a second person with the same (family or shop) phone is a warning, then saved on the second press
+  await page.evaluate(() => { location.hash = 'services'; }); await page.waitForTimeout(300);
+  await page.click('#addSv'); await page.waitForTimeout(300);
+  await page.fill('#s-name', 'أم محمد'); await page.fill('#s-phone', '99887766');
+  await page.locator('#s-crafts input').nth(2).check();
+  await page.locator('#svForm button[type=submit]').first().click(); await page.waitForTimeout(800);
+  assert.match(await page.textContent('#s-dup'), /رقماً مشتركاً/);
+  assert.equal(G.sheets['الخدمات'].d.filter(r => r[0] === 'أم محمد').length, 0);
+  await page.locator('#svForm button[type=submit]').first().click(); await page.waitForTimeout(1500);
+  assert.equal(G.sheets['الخدمات'].d.filter(r => r[0] === 'أم محمد').length, 1);
+  await browser.close();
+});
+
+test('stage 6: the copy kept on the phone is not shown after 7 days; the last update time is shown when it is', async () => {
+  const G = makeServer();
+  const { browser, page } = await newPage(G);
+  await open(page);
+  G.down = true;
+  await page.reload(); await page.waitForTimeout(1500);
+  assert.match(await page.textContent('#statusNote'), /آخر تحديث: /);
+  await page.evaluate(() => { const j = JSON.parse(localStorage.getItem('wafra-public-cache')); j.keptAt = Date.now() - 8 * 864e5; localStorage.setItem('wafra-public-cache', JSON.stringify(j)); });
+  await page.reload(); await page.waitForTimeout(1500);
+  assert.match(await page.textContent('#statusNote'), /البيانات غير متاحة الآن/);
+  assert.ok(!(await page.innerText('#view-events')).includes('محمد سالم'), 'an expired copy is not shown');
+  assert.equal(await page.evaluate(() => localStorage.getItem('wafra-public-cache')), null, 'and it is removed');
+  // nothing administrative is ever kept on the phone
+  const stored = await page.evaluate(() => JSON.stringify(Object.assign({}, localStorage)));
+  assert.ok(!/token|pin|session|wafra_s/i.test(stored));
   await browser.close();
 });
