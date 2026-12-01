@@ -1150,6 +1150,8 @@ function dailyBackup() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const folder = backupFolder_();
   checkBackupFolder_(folder);
+  // الصور الجديدة تُنسخ أولاً، فتدخل في «نسخ الصور» قبل أخذ نسخة الجدول، وتستطيع النسخة استعادتها لاحقاً
+  try { mediaBackup(); } catch (e) { logError('mediaBackup', e); }
   const copy = DriveApp.getFileById(ss.getId()).makeCopy('دواوين الوفرة - نسخة ' + now_().slice(0, 16), folder);
   // بيان النسخة: عدد السطور في كل ورقة وقت النسخ، ليُتحقق من اكتمالها قبل أي استرجاع
   try { writeManifest_(SpreadsheetApp.openById(copy.getId())); } catch (e) { logError('backupManifest', e); }
@@ -1161,7 +1163,6 @@ function dailyBackup() {
   try { cleanupPendingUploads(); } catch (e) { logError('cleanupPendingUploads', e); }
   try { pruneSessions(); flushPendingLogs(); pruneOps_(); } catch (e) { logError('dailyMaintenance', e); }
   try { const l = LockService.getScriptLock(); if (l.tryLock(10000)) { try { Object.keys(SECTIONS).forEach(ensureIds); } finally { l.releaseLock(); } } } catch (e) { logError('dailyIds', e); }
-  try { mediaBackup(); } catch (e) { logError('mediaBackup', e); }
   try { const r = syncMediaSharing(); if (r.failed) logError('syncMediaSharing', 'فشل تعديل مشاركة ' + r.failed + ' ملف'); } catch (e) { logError('syncMediaSharing', e); }
 }
 function writeManifest_(book) {

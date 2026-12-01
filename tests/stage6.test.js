@@ -365,7 +365,7 @@ function backupAndDamage() {
   const t = login(G);
   const p = upload(G, t);
   admin(G, t, { action: 'append', sheet: 'services', row: svRow('أبو سعد', 'نجار', '66554433', p) });
-  G.api.mediaBackup();
+  // no separate mediaBackup: the daily backup itself must copy the new photo before copying the spreadsheet
   const del = admin(G, t, { action: 'delete', sheet: 'services', id: data(G, t).services[1].id });
   G.api.dailyBackup();
   const copyId = Object.keys(G.others)[0], key = copyId.padEnd(25, '0');
@@ -521,4 +521,16 @@ test('visit counter: one count per address per 30 minutes; a counter failure nev
   const r = await call('7.7.7.7');
   assert.equal(r.status, 200, 'the page still loads when the counter fails');
   delete globalThis.caches;
+});
+
+test('the daily backup copies new photos before copying the spreadsheet, so the copy knows where each photo copy is (found in the restore drill)', () => {
+  const G = fresh();
+  G.api.migrateIds();
+  const t = login(G);
+  const p = upload(G, t);
+  admin(G, t, { action: 'append', sheet: 'services', row: svRow('أبو سعد', 'نجار', '66554433', p) });
+  G.api.dailyBackup();
+  const copy = Object.values(G.others)[0];
+  const media = copy.getSheetByName('نسخ الصور');
+  assert.ok(media && media.d.some(r => r[1] === p.match(/\/d\/([\w-]+)/)[1]), 'the photo is listed in the backup copy');
 });
