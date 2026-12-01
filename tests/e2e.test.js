@@ -100,6 +100,7 @@ async function newPage(G, browserOpts = {}) {
   await ctx.route('**/*', async route => {
     const req = route.request();
     if (/^(blob|data):/.test(req.url())) return route.continue(); // WebKit also routes in-page blob: and data: URLs
+    if (G.offline) return route.abort('internetdisconnected'); // routed requests ignore setOffline, so the harness cuts them too
     const url = new URL(req.url());
     if (url.origin !== ORIGIN) { log.external.push(url.href); return route.abort(); } // nothing leaves the test (fonts, Google)
     if (/^\/(api|img|e|d|a)(\/|$)/.test(url.pathname)) {
@@ -707,7 +708,7 @@ test('stage 6: the copy kept on the phone is not shown after 7 days; the last up
   G.down = true;
   await page.reload(); await page.waitForTimeout(1500);
   assert.match(await page.textContent('#statusNote'), /آخر تحديث: /);
-  await page.evaluate(() => { const j = JSON.parse(localStorage.getItem('wafra-public-cache')); j.keptAt = Date.now() - 8 * 864e5; localStorage.setItem('wafra-public-cache', JSON.stringify(j)); });
+  await page.evaluate(() => { const j = JSON.parse(localStorage.getItem('wafra-public-cache')); j.checkedAt = Date.now() - 8 * 864e5; j.at = '2026-11-19 10:00:00'; localStorage.setItem('wafra-public-cache', JSON.stringify(j)); });
   await page.reload(); await page.waitForTimeout(1500);
   assert.match(await page.textContent('#statusNote'), /البيانات غير متاحة الآن/);
   assert.ok(!(await page.innerText('#view-events')).includes('محمد سالم'), 'an expired copy is not shown');
@@ -715,5 +716,100 @@ test('stage 6: the copy kept on the phone is not shown after 7 days; the last up
   // nothing administrative is ever kept on the phone
   const stored = await page.evaluate(() => JSON.stringify(Object.assign({}, localStorage)));
   assert.ok(!/token|pin|session|wafra_s/i.test(stored));
+  await browser.close();
+});
+
+test('final notes: the phone keeps the time the server confirmed the data; an old or repeated copy never makes it look newer or replaces newer data', async () => {
+  const G = makeServer();
+  const { browser, page } = await newPage(G);
+  await open(page);
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('wafra-public-cache')));
+  const first = await stored();
+  assert.ok(first.at, 'stored with the server time');
+  assert.equal(first.keptAt, undefined, 'no download time is stored');
+  // the same data downloaded again later does not move its time forward
+  const t0 = await page.evaluate(() => srcTime(JSON.parse(localStorage.getItem('wafra-public-cache'))));
+  await page.evaluate(() => fetchPublic());
+  assert.equal(await page.evaluate(() => srcTime(JSON.parse(localStorage.getItem('wafra-public-cache')))), t0);
+  // an older revision arriving later (another tab, or an old copy from Cloudflare) does not replace the newer one
+  const r = await page.evaluate(() => {
+    const cur = JSON.parse(localStorage.getItem('wafra-public-cache'));
+    const newer = Object.assign({}, cur, { rev: 9, checkedAt: Date.now() - 60e3, events: [{ v: ['فرح', 'نسخة أحدث', '', '2026-11-28', '2026-11-28'] }] });
+    const older = Object.assign({}, cur, { rev: 8, checkedAt: Date.now(), events: [] });
+    keepNewer(newer);
+    const kept = keepNewer(older);
+    return { kept: kept.rev, stored: JSON.parse(localStorage.getItem('wafra-public-cache')).rev };
+  });
+  assert.deepEqual(r, { kept: 9, stored: 9 });
+  // an impossible date (in the future, or missing) is not trusted and does not replace stored data
+  const bad = await page.evaluate(() => {
+    const cur = JSON.parse(localStorage.getItem('wafra-public-cache'));
+    keepNewer(Object.assign({}, cur, { rev: 99, checkedAt: Date.now() + 864e5, at: '2099-01-01 00:00:00' }));
+    keepNewer(Object.assign({}, cur, { rev: 98, checkedAt: 'x', at: '' }));
+    return JSON.parse(localStorage.getItem('wafra-public-cache')).rev;
+  });
+  assert.equal(bad, 9);
+  // a copy confirmed 8 days ago, downloaded just now while the server is down, is still treated as 8 days old
+  G.down = true;
+  await page.evaluate(() => { const j = JSON.parse(localStorage.getItem('wafra-public-cache')); j.rev = 1; j.checkedAt = Date.now() - 8 * 864e5; j.at = '2026-11-19 10:00:00'; localStorage.setItem('wafra-public-cache', JSON.stringify(j)); });
+  await page.reload(); await page.waitForTimeout(1500);
+  assert.match(await page.textContent('#statusNote'), /البيانات غير متاحة الآن/);
+  await browser.close();
+});
+
+test('final notes: saved photos are dated; after a day the phone asks again, a photo no longer published is removed, offline they last 7 days, at most 120 are kept', { skip: SW_SKIP }, async () => {
+  const G = makeServer();
+  const A = 'PUBLISHEDPHOTOAAAA1234567890', B = 'PUBLISHEDPHOTOBBBB1234567890';
+  G.sheets['الدواوين'].d[1][11] = 'https://drive.google.com/file/d/' + A + '/view';
+  G.sheets['الدواوين'].d[2][11] = 'https://drive.google.com/file/d/' + B + '/view';
+  const { browser, page, ctx } = await newPage(G);
+  await open(page, '#diwaniyas');
+  await swReady(page);
+  await page.reload(); await page.waitForTimeout(1500);
+  const urlA = '/img?id=' + A + '&w=640', urlB = '/img?id=' + B + '&w=640';
+  const get = u => page.evaluate(async u => { try { const r = await fetch(u); return r.status; } catch (e) { return 'offline'; } }, u);
+  const saved = u => page.evaluate(async u => { const c = await caches.open('wafra-img-v1'); const r = await c.match(new URL(u, location.origin).href); return r ? Number(r.headers.get('x-wafra-saved')) : null; }, u);
+  // the service worker uses the real clock; the page clock is fixed, so ages are set from here
+  const age = (u, ms) => page.evaluate(async ([u, when]) => { const c = await caches.open('wafra-img-v1'); const k = new URL(u, location.origin).href; const r = await c.match(k); const h = new Headers(r.headers); h.set('x-wafra-saved', String(when)); await c.put(k, new Response(await r.blob(), { status: 200, headers: h })); }, [u, Date.now() - ms]);
+  assert.equal(await get(urlA), 200); assert.equal(await get(urlB), 200);
+  assert.ok(await saved(urlA) > 0, 'saved with its time');
+  // A is removed from its record in the sheet; the saved copy is younger than a day, so it is still shown...
+  G.sheets['الدواوين'].d[1][11] = '';
+  assert.equal(await get(urlA), 200);
+  // ...but once it is older than a day the phone asks again, gets "not published" and removes it
+  await age(urlA, 25 * 3600e3);
+  assert.equal(await get(urlA), 404);
+  assert.equal(await saved(urlA), null, 'removed from the phone');
+  // offline: a photo saved 3 days ago is still shown, one saved 8 days ago is not, and is removed
+  await age(urlB, 3 * 864e5);
+  await ctx.setOffline(true); G.offline = true;
+  assert.equal(await get(urlB), 200);
+  await age(urlB, 8 * 864e5);
+  assert.equal(await get(urlB), 'offline');
+  assert.equal(await saved(urlB), null);
+  await ctx.setOffline(false); G.offline = false;
+  // never more than 120 photos: 130 saved, then one more fetched
+  await page.evaluate(async now => { const c = await caches.open('wafra-img-v1'); for (let i = 0; i < 130; i++) await c.put(location.origin + '/img?id=FILLER' + String(i).padStart(20, '0') + '&w=640', new Response('x', { headers: { 'x-wafra-saved': String(now - 3600e3 + i) } })); }, Date.now());
+  assert.equal(await get(urlB), 200);
+  const n = await page.evaluate(async () => (await (await caches.open('wafra-img-v1')).keys()).length);
+  assert.ok(n <= 120, 'kept ' + n);
+  assert.ok(await saved(urlB) > 0, 'the newest photo is kept');
+  await browser.close();
+});
+
+test('final notes: a replaced photo is removed from the phone on the next update', { skip: SW_SKIP }, async () => {
+  const G = makeServer();
+  const A = 'PUBLISHEDPHOTOAAAA1234567890', C = 'PUBLISHEDPHOTOCCCC1234567890';
+  G.sheets['الدواوين'].d[1][11] = 'https://drive.google.com/file/d/' + A + '/view';
+  const { browser, page } = await newPage(G);
+  await open(page, '#diwaniyas');
+  await swReady(page);
+  await page.reload(); await page.waitForTimeout(1500);
+  await page.evaluate(u => fetch(u), '/img?id=' + A + '&w=640');
+  const ids = () => page.evaluate(async () => (await (await caches.open('wafra-img-v1')).keys()).map(k => new URL(k.url).searchParams.get('id')));
+  assert.ok((await ids()).includes(A));
+  G.sheets['الدواوين'].d[1][11] = 'https://drive.google.com/file/d/' + C + '/view';
+  await page.reload(); await page.waitForTimeout(2000);
+  assert.ok(!(await ids()).includes(A), 'the old photo is gone');
   await browser.close();
 });

@@ -554,3 +554,65 @@ test('pending sheet writes are flushed before the spreadsheet is copied, and a c
   const r = G.api.restoreFromBackup();
   assert.equal(r.ok, false); assert.match(r.problems.join(' '), /نسخ الصور/);
 });
+
+// ---------- final notes: edge cache + KV together ----------
+function fakeEdge() {
+  const store = new Map();
+  return { store,
+    async match(k) { const e = store.get(String(k.url || k)); return e ? new Response(e) : undefined; },
+    async put(k, r) { store.set(String(k.url || k), await r.text()); },
+    async delete(k) { store.delete(String(k.url || k)); } };
+}
+const edgeRev = e => { const v = e.store.get('https://cache.wafra.internal/public-v2'); return v ? JSON.parse(v).rev : null; };
+const kvRev = kv => JSON.parse(JSON.parse(kv.m.get('public-v2')).body).rev;
+
+test('edge cache + KV: a slow answer with revision 7 never replaces revision 8 in either, and is never returned', async () => {
+  const { refreshPublic, getPublic } = await gasMod();
+  const kv = fakeKV(); const e = fakeEdge();
+  globalThis.caches = { default: e };
+  const env = { GAS_URL, GATEWAY_SECRET: 'x'.repeat(40), PUBLIC_KV: kv };
+  // the first request reaches Apps Script before a save (rev 7) but its answer is slow;
+  // the second starts after the save (rev 8) and answers at once
+  let release;
+  const slow = new Promise(r => { release = r; });
+  let call = 0;
+  globalThis.fetch = async () => {
+    call++;
+    if (call === 1) { await slow; return new Response(JSON.stringify({ ok: true, rev: 7, events: [{ v: ['فرح', 'قديم'] }] })); }
+    return new Response(JSON.stringify({ ok: true, rev: 8, events: [{ v: ['فرح', 'جديد'] }] }));
+  };
+  const older = refreshPublic(env);
+  await new Promise(r => setTimeout(r, 10));
+  const newerRes = await refreshPublic(env);
+  assert.equal(newerRes.rev, 8);
+  assert.equal(edgeRev(e), 8); assert.equal(kvRev(kv), 8);
+  release();
+  const olderRes = await older;
+  assert.equal(olderRes.rev, 8, 'the slow request returns the newer copy it found, not its own older answer');
+  assert.equal(olderRes.events[0].v[1], 'جديد');
+  assert.equal(edgeRev(e), 8, 'edge cache keeps revision 8');
+  assert.equal(kvRev(kv), 8, 'KV keeps revision 8');
+  // a visitor right after: revision 8 from the edge
+  assert.equal((await getPublic(env, {})).rev, 8);
+  // the edge copy expires in this location; KV still answers with 8
+  e.store.clear();
+  globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, rev: 7, events: [] }));
+  assert.equal((await getPublic(env, { waitUntil() {} })).rev, 8);
+  delete globalThis.caches;
+});
+
+test('edge cache: the same revision confirmed later replaces the earlier one; an older one confirmed later does not', async () => {
+  const { refreshPublic } = await gasMod();
+  const e = fakeEdge(); globalThis.caches = { default: e };
+  const env = { GAS_URL, GATEWAY_SECRET: 'x'.repeat(40) };
+  globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, rev: 5, events: [] }));
+  const a = await refreshPublic(env);
+  await new Promise(r => setTimeout(r, 5));
+  const b = await refreshPublic(env);
+  assert.ok(b.checkedAt > a.checkedAt);
+  assert.equal(JSON.parse(e.store.get('https://cache.wafra.internal/public-v2')).checkedAt, b.checkedAt);
+  globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, rev: 4, events: [] }));
+  const c = await refreshPublic(env);
+  assert.equal(c.rev, 5);
+  delete globalThis.caches;
+});

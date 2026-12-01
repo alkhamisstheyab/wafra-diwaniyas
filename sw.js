@@ -3,15 +3,16 @@
 //   - the page and its scripts come from the network first; the saved copy is used only when the network fails or takes
 //     more than 3 seconds;
 //   - versioned files (js/*.js?v=…, app.css?v=…, fonts, icons) are kept and served from the phone;
-//   - photos are kept (the last 120) for offline viewing; photos of records no longer published are removed;
+//   - photos: see imageFetch (a day as they are, then checked online; 7 days at most offline; 120 at most);
+//     photos of records no longer published are removed;
 //   - nothing under /api/ is ever stored here (admin data and sessions never touch the phone's storage; the public
 //     copy for offline use is kept by js/15-start.js).
 // Emergency switch: set KILL = true and publish. Every phone then removes this worker and its saved files on its
 // next visit, and the site works exactly as it did without it. Phones look again a week later; set KILL back to
 // false (with the fix) to turn the offline app on again.
 const KILL = false;
-const ASSETS = ["/app.css?v=cc91eec4c0","/js/01-core.js?v=ffb8fae197","/js/02-share.js?v=a291fedba3","/js/03-events.js?v=8d57e96e94","/js/04-diwaniyas.js?v=30812e57d8","/js/05-forms.js?v=30488490cd","/js/06-admin.js?v=3c531666a3","/js/07-directories.js?v=7c993dba6c","/js/08-ads.js?v=c65de38e2d","/js/09-services.js?v=8be7104d25","/js/10-read-image.js?v=f3833e403e","/js/11-greetings.js?v=edc555c0a6","/js/12-apology.js?v=d3119a356d","/js/13-paste.js?v=73a522b4d7","/js/14-tabs.js?v=3206d39829","/js/15-start.js?v=4950b3c468"];
-const VERSION = "fa21393265";
+const ASSETS = ["/app.css?v=cc91eec4c0","/js/01-core.js?v=ffb8fae197","/js/02-share.js?v=a291fedba3","/js/03-events.js?v=8d57e96e94","/js/04-diwaniyas.js?v=30812e57d8","/js/05-forms.js?v=30488490cd","/js/06-admin.js?v=3c531666a3","/js/07-directories.js?v=7c993dba6c","/js/08-ads.js?v=c65de38e2d","/js/09-services.js?v=8be7104d25","/js/10-read-image.js?v=f3833e403e","/js/11-greetings.js?v=edc555c0a6","/js/12-apology.js?v=d3119a356d","/js/13-paste.js?v=73a522b4d7","/js/14-tabs.js?v=3206d39829","/js/15-start.js?v=1785cf7ae8"];
+const VERSION = "14924a0f26";
 const SHELL = "wafra-shell-" + VERSION;
 const IMAGES = "wafra-img-v1";
 const PRECACHE = ["/"].concat(ASSETS, ["/manifest.webmanifest", "/icon-192.png", "/icon-180.png", "/favicon.png",
@@ -35,6 +36,7 @@ self.addEventListener("activate", e => {
       return;
     }
     await Promise.all(keys.filter(k => (k.startsWith("wafra-shell-") && k !== SHELL) || k === "wafra-sw-off").map(k => caches.delete(k)));
+    if (keys.includes(IMAGES)) await trimImages(await caches.open(IMAGES)); // photos saved before this version had no time: they go
     await self.clients.claim();
   })());
 });
@@ -58,11 +60,46 @@ async function cacheFirst(req, name) {
   const hit = await cache.match(req);
   if (hit) return hit;
   const res = await fetch(req);
-  if (res.ok) {
-    await cache.put(req, res.clone());
-    if (name === IMAGES) { const keys = await cache.keys(); for (const k of keys.slice(0, Math.max(0, keys.length - 120))) await cache.delete(k); }
-  }
+  if (res.ok) await cache.put(req, res.clone());
   return res;
+}
+
+// Photos: kept on the phone with the time they were saved (in a header of the stored copy; Cache Storage ignores
+// Cache-Control). Used as they are for a day; after that the network is asked first, so a photo that is no longer
+// published (404) is removed at once and not shown again. Offline, a saved photo is shown for 7 days at most.
+// At most 120 photos are kept (the oldest go first); expired ones are removed on every update.
+const IMG_FRESH_MS = 24 * 3600e3, IMG_MAX_MS = 7 * 24 * 3600e3, IMG_KEEP = 120, STAMP = "x-wafra-saved";
+const savedAt = r => Number(r && r.headers.get(STAMP)) || 0;
+async function stamped(res) {
+  const h = new Headers(res.headers);
+  h.set(STAMP, String(Date.now()));
+  return new Response(await res.blob(), { status: res.status, statusText: res.statusText, headers: h });
+}
+async function trimImages(cache) {
+  const now = Date.now(), live = [];
+  for (const k of await cache.keys()) {
+    const r = await cache.match(k);
+    if (!savedAt(r) || now - savedAt(r) > IMG_MAX_MS) await cache.delete(k); else live.push([savedAt(r), k]);
+  }
+  live.sort((x, y) => x[0] - y[0]);
+  for (const [, k] of live.slice(0, Math.max(0, live.length - IMG_KEEP))) await cache.delete(k);
+}
+async function imageFetch(req) {
+  const cache = await caches.open(IMAGES);
+  const hit = await cache.match(req);
+  const age = hit ? Date.now() - savedAt(hit) : Infinity;
+  if (hit && age < IMG_FRESH_MS) return hit;
+  try {
+    const res = await timeout(fetch(req), 5000);
+    if (res.ok) { await cache.put(req, await stamped(res.clone())); await trimImages(cache); return res; }
+    if (res.status === 404 || res.status === 410) { await cache.delete(req); return res; } // no longer published
+    if (hit && age < IMG_MAX_MS) return hit; // the server failed: the saved copy is still allowed
+    return res;
+  } catch (e) {
+    if (hit && age < IMG_MAX_MS) return hit; // offline
+    if (hit) await cache.delete(req);
+    throw e;
+  }
 }
 
 // the page sends the list of photos still published; any other saved photo is removed from the phone
@@ -73,6 +110,7 @@ self.addEventListener("message", e => {
     if (!(await caches.has(IMAGES))) return;
     const c = await caches.open(IMAGES);
     for (const req of await c.keys()) { const id = new URL(req.url).searchParams.get("id"); if (id && !keep.has(id)) await c.delete(req); }
+    await trimImages(c);
   })());
 });
 
@@ -88,6 +126,6 @@ self.addEventListener("fetch", e => {
     if (p !== "/" && p !== "/index.html") return e.respondWith(networkFirst(req));
     return e.respondWith(networkFirst(req, "/"));
   }
-  if (p === "/img") return e.respondWith(cacheFirst(req, IMAGES));
+  if (p === "/img") return e.respondWith(imageFetch(req));
   if (((p.startsWith("/js/") || p === "/app.css") && url.searchParams.get("v")) || p.startsWith("/fonts/") || /^\/(icon-\d+|favicon)\.png$/.test(p) || p === "/manifest.webmanifest") return e.respondWith(cacheFirst(req, SHELL));
 });
