@@ -1152,9 +1152,17 @@ function dailyBackup() {
   checkBackupFolder_(folder);
   // الصور الجديدة تُنسخ أولاً، فتدخل في «نسخ الصور» قبل أخذ نسخة الجدول، وتستطيع النسخة استعادتها لاحقاً
   try { mediaBackup(); } catch (e) { logError('mediaBackup', e); }
+  // كل ما كُتب في الجدول يُثبَّت قبل النسخ: Apps Script يؤجّل الكتابة، ونسخ الملف لا ينتظرها (وُجد في تجربة الاسترجاع)
+  SpreadsheetApp.flush();
+  // عدد السطور يُعدّ من الجدول نفسه قبل النسخ، فإن نقصت النسخة عنه ظهر ذلك فوراً وعند الاسترجاع
+  const counts = sheetCounts_(ss);
   const copy = DriveApp.getFileById(ss.getId()).makeCopy('دواوين الوفرة - نسخة ' + now_().slice(0, 16), folder);
-  // بيان النسخة: عدد السطور في كل ورقة وقت النسخ، ليُتحقق من اكتمالها قبل أي استرجاع
-  try { writeManifest_(SpreadsheetApp.openById(copy.getId())); } catch (e) { logError('backupManifest', e); }
+  try {
+    const book = SpreadsheetApp.openById(copy.getId());
+    writeManifest_(book, counts);
+    const check = verifyBackup_(book);
+    if (!check.ok) logError('dailyBackup', 'النسخة الاحتياطية غير مكتملة: ' + check.problems.join('، '));
+  } catch (e) { logError('backupManifest', e); }
   const files = [];
   const fit = folder.getFiles();
   while (fit.hasNext()) files.push(fit.next());
@@ -1165,10 +1173,17 @@ function dailyBackup() {
   try { const l = LockService.getScriptLock(); if (l.tryLock(10000)) { try { Object.keys(SECTIONS).forEach(ensureIds); } finally { l.releaseLock(); } } } catch (e) { logError('dailyIds', e); }
   try { const r = syncMediaSharing(); if (r.failed) logError('syncMediaSharing', 'فشل تعديل مشاركة ' + r.failed + ' ملف'); } catch (e) { logError('syncMediaSharing', e); }
 }
-function writeManifest_(book) {
+function sheetCounts_(book) {
+  const o = {};
+  restorableSheets_().forEach(n => { const s = book.getSheetByName(n); o[n] = s ? Math.max(s.getLastRow() - 1, 0) : 0; });
+  return o;
+}
+// counts: عدد السطور في الجدول الأصلي وقت النسخ
+function writeManifest_(book, counts) {
   let m = book.getSheetByName(MANIFEST_SHEET);
   if (!m) m = book.insertSheet(MANIFEST_SHEET);
-  const rows = [['الورقة', 'عدد السطور']].concat(restorableSheets_().map(n => { const s = book.getSheetByName(n); return [n, String(s ? Math.max(s.getLastRow() - 1, 0) : 0)]; }));
+  const c = counts || sheetCounts_(book);
+  const rows = [['الورقة', 'عدد السطور']].concat(restorableSheets_().map(n => [n, String(c[n] || 0)]));
   rows.push(['__الوقت', now_()]);
   rows.push(['__رقم البيانات', String(prop('PUBLIC_REV') || 0)]);
   m.getRange(1, 1, rows.length, 2).setNumberFormat('@').setValues(rows);
@@ -1292,6 +1307,7 @@ function restoreFromBackup() {
   const stamp = now_().slice(0, 16);
   const tmps = [];
   try {
+    SpreadsheetApp.flush();
     DriveApp.getFileById(ss.getId()).makeCopy('دواوين الوفرة - قبل الاسترجاع ' + stamp, backupFolder_());
     // 3. الكتابة في أوراق مؤقتة
     const plan = [];

@@ -534,3 +534,23 @@ test('the daily backup copies new photos before copying the spreadsheet, so the 
   const media = copy.getSheetByName('نسخ الصور');
   assert.ok(media && media.d.some(r => r[1] === p.match(/\/d\/([\w-]+)/)[1]), 'the photo is listed in the backup copy');
 });
+
+test('pending sheet writes are flushed before the spreadsheet is copied, and a copy that misses rows is reported and cannot be restored (found in the restore drill)', () => {
+  const G = fresh();
+  G.api.migrateIds();
+  const t = login(G);
+  const p = upload(G, t);
+  admin(G, t, { action: 'append', sheet: 'services', row: svRow('أبو سعد', 'نجار', '66554433', p) });
+  G.events.length = 0;
+  // simulate Drive copying the file before the last writes reached it: the copy lacks the new media log row
+  G.hooks.afterCopy = st => { st['نسخ الصور'].d.pop(); };
+  G.api.dailyBackup();
+  const iFlush = G.events.lastIndexOf('flush'), iCopy = G.events.indexOf('copy');
+  assert.ok(iFlush >= 0 && iFlush < iCopy, 'flush happens before the copy');
+  assert.ok(G.sheets['سجل الأخطاء'].d.some(r => /غير مكتملة/.test(r[3]) && /نسخ الصور/.test(r[3])), 'the incomplete copy is reported at once');
+  const id = Object.keys(G.others)[0], key = id.padEnd(25, '0');
+  G.others[key] = G.others[id];
+  G.props.RESTORE_FROM = 'https://docs.google.com/spreadsheets/d/' + key + '/edit';
+  const r = G.api.restoreFromBackup();
+  assert.equal(r.ok, false); assert.match(r.problems.join(' '), /نسخ الصور/);
+});

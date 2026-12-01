@@ -129,7 +129,7 @@ function loadGas(opts = {}) {
   Object.values(sheets).forEach(sh => bindName(sheets, sh));
   const ss = book(sheets, 'ss1', 'دواوين الوفرة');
   // a Drive copy of the spreadsheet is a real, separate copy that openById can read
-  hooks.onCopy = (file, nm) => { const st = {}; Object.values(sheets).forEach(sh => { const c = makeSheet(sh.name, JSON.parse(JSON.stringify(sh.d))); bindName(st, c); st[sh.name] = c; }); others[file.getId()] = book(st, file.getId(), nm); others[file.getId()].sheets = st; };
+  hooks.onCopy = (file, nm) => { events.push('copy'); const st = {}; Object.values(sheets).forEach(sh => { const c = makeSheet(sh.name, JSON.parse(JSON.stringify(sh.d))); bindName(st, c); st[sh.name] = c; }); others[file.getId()] = book(st, file.getId(), nm); others[file.getId()].sheets = st; if (hooks.afterCopy) hooks.afterCopy(st); };
   const others = {};
   const mails = [];
   const triggers = [];
@@ -143,7 +143,7 @@ function loadGas(opts = {}) {
   const ctx = {
     console,
     Date: clock.Date, Math, JSON, String, Number, Object, Array, Error, RegExp, isNaN, parseInt, Intl,
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss, openById: id => { if (!others[id]) throw new Error('not found'); return others[id]; } },
+    SpreadsheetApp: { flush: () => { events.push('flush'); }, getActiveSpreadsheet: () => ss, openById: id => { if (!others[id]) throw new Error('not found'); return others[id]; } },
     MailApp: { sendEmail: o => { mails.push(o); } },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
     PropertiesService: { getScriptProperties: () => ({
@@ -197,7 +197,7 @@ function loadGas(opts = {}) {
   const get = params => JSON.parse(api.doGet({ parameter: params || {} }).t);
   // a second spreadsheet (a backup copy) that restoreFromBackup can read
   const addSpreadsheet = (id, name, data) => { const sh = {}; Object.entries(data).forEach(([n, rows]) => { sh[n] = makeSheet(n, rows); bindName(sh, sh[n]); }); others[id] = book(sh, id, name); return sh; };
-  return { api, post, get, props, cache, sheets, drive, clock, events, failLogWrites, ctx, mails, triggers, addSpreadsheet, others };
+  return { api, post, get, props, cache, sheets, drive, clock, events, failLogWrites, ctx, mails, triggers, addSpreadsheet, others, hooks };
 }
 
 module.exports = { loadGas };
