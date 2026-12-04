@@ -15,7 +15,7 @@ function publishedIds(data) {
   for (const k of Object.keys(data || {})) {
     if (!Array.isArray(data[k])) continue;
     for (const r of data[k]) for (const v of (r.v || [])) {
-      const m = String(v).match(/(?:\/file\/d\/|[?&]id=)([\w-]{20,})/);
+      const m = String(v).match(/(?:\/file\/d\/|googleusercontent\.com\/d\/|[?&]id=)([\w-]{20,})/);
       if (m) ids.add(m[1]);
     }
   }
