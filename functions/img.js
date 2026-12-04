@@ -31,7 +31,8 @@ export async function onRequestGet({ request, env, waitUntil }) {
     // diagnosis: which copy was used, and does Apps Script itself list this photo
     let src = "";
     try { const d = await getPublic(env, { waitUntil }); src = "copy rev " + d.rev + ", checked " + Math.round((Date.now() - (d.checkedAt || 0)) / 1000) + "s ago"; } catch (e) {}
-    try { const g = await gas(env, { op: "public" }, 12000); src += "; apps script rev " + (g && g.rev) + ", has photo: " + publishedIds(g).has(id); } catch (e) { src += "; apps script error"; }
+    const t0 = Date.now();
+    try { const g = await gas(env, { op: "public" }, 28000); src += "; apps script " + (Date.now() - t0) + "ms ok " + (g && g.ok) + " rev " + (g && g.rev) + " err " + (g && g.error) + ", has photo: " + publishedIds(g).has(id); } catch (e) { src += "; apps script error after " + (Date.now() - t0) + "ms: " + (e && (e.name + " " + e.message)); }
     return new Response("not found: not in published data (" + src + ")", { status: 404 });
   }
   const asked = Number(new URL(request.url).searchParams.get("w")) || 1600;
