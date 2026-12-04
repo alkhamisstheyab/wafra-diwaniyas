@@ -13,8 +13,13 @@ function eventCard(ev){const st=evStatus(ev);const d=parse(ev.startDate);const i
     isC&&isWaiting(ev.burial)?el("span",{class:"chip soft",text:"بانتظار وصول الجثمان"}):null,
     ev.family?el("span",{class:"chip soft",text:famPhrase(ev.family)}):null);
   const pick=(btn,act)=>{const box=btn.closest(".actions");const old=box.parentNode.querySelector(".msgpick");if(old){old.remove();if(old.dataset.act===act)return}
-    const go=mode=>{p.remove();act==="copy"?copy(announce(ev,mode),btn):shareEvent(ev,mode)};
-    const p=el("div",{class:"confirm msgpick","data-act":act},act==="copy"?"نسخ كـ:":"مشاركة كـ:",
+    /* weddings: the name of the host who invites, typed when sharing (not saved in the sheet; remembered on this phone for this wedding) */
+    const isW=ev.kind==="wedding",hk="wafra-host-"+(ev._id||evKey(ev.startDate,ev.person));let saved="";try{saved=localStorage.getItem(hk)||""}catch(e){}
+    const hostIn=isW?el("input",{class:"search host-in",type:"text",maxlength:"80",placeholder:"اسم الداعي (اختياري)، مثل: سالم فرج الدوسري","aria-label":"اسم الداعي"}):null;if(hostIn)hostIn.value=saved;
+    if(act==="share")prepPhoto(ev.photo,"دعوة.jpg");
+    const go=mode=>{const host=hostIn?hostIn.value.trim():"";try{host?localStorage.setItem(hk,host):localStorage.removeItem(hk)}catch(e){}
+      p.remove();act==="copy"?copy(announce(ev,mode,host),btn):shareEvent(ev,mode,host)};
+    const p=el("div",{class:"confirm msgpick","data-act":act},hostIn,act==="copy"?"نسخ كـ:":"مشاركة كـ:",
       el("button",{class:"btn sm",type:"button",onclick:()=>go("announce")},"إعلان"),
       st!=="past"?el("button",{class:"btn sm",type:"button",onclick:()=>go("remind")},"🔔 تذكير"):null,
       el("button",{class:"btn sm ghost",type:"button",onclick:()=>p.remove()},"إلغاء"));box.after(p)};

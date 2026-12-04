@@ -813,3 +813,44 @@ test('final notes: a replaced photo is removed from the phone on the next update
   assert.ok(!(await ids()).includes(A), 'the old photo is gone');
   await browser.close();
 });
+
+test('wedding invitation: the host name typed when sharing starts the message, is remembered on this phone, and the photo is ready before the tap', async () => {
+  const G = makeServer();
+  G.sheets['المناسبات'].d[1][13] = 'https://drive.google.com/file/d/WEDDINGPHOTO1234567890ab/view';
+  const { browser, page, ctx } = await newPage(G);
+  // a phone that can share files, and refuses the first share the way iPhone does when the tap is too old
+  await ctx.addInitScript(() => {
+    window.__shared = []; window.__refuse = 1;
+    navigator.canShare = () => true;
+    navigator.share = async d => { if (window.__refuse > 0) { window.__refuse--; const e = new Error('no gesture'); e.name = 'NotAllowedError'; throw e; } window.__shared.push({ text: d.text, files: (d.files || []).map(f => f.name + ':' + f.type) }); };
+  });
+  const imgs = [];
+  page.on('request', r => { if (r.url().includes('/img?id=WEDDINGPHOTO1234567890ab&w=1200')) imgs.push(r.url()); }); // the share-size photo, not the card's
+  await open(page);
+  const card = page.locator('#view-events article').filter({ hasText: 'محمد سالم' }).first();
+  await card.locator('button:has-text("مشاركة واتساب")').click();
+  await page.waitForTimeout(500);
+  assert.ok(imgs.length >= 1, 'the photo is fetched when the share menu opens, before choosing');
+  await page.fill('.msgpick .host-in', 'سالم فرج الدوسري');
+  await page.locator('.msgpick button:has-text("تذكير")').click();
+  await page.waitForTimeout(500);
+  // the first share was refused: one tap on the ready button sends photo + text
+  await page.locator('.share-again button:has-text("إرسال")').click();
+  await page.waitForTimeout(300);
+  const s = await page.evaluate(() => window.__shared);
+  assert.equal(s.length, 1);
+  assert.match(s[0].text, /^🔔 تذكير بحفل الزواج/);
+  assert.match(s[0].text, /💍 يتشرف سالم فرج الدوسري بدعوتكم لحضور حفل زواج محمد سالم/);
+  assert.deepEqual(s[0].files, ['دعوة.jpg:image/png']);
+  // remembered for this wedding on this phone
+  await card.locator('button:has-text("مشاركة واتساب")').click();
+  assert.equal(await page.inputValue('.msgpick .host-in'), 'سالم فرج الدوسري');
+  // empty host: the message is as before
+  await page.fill('.msgpick .host-in', '');
+  await page.locator('.msgpick button:has-text("إعلان")').click();
+  await page.waitForTimeout(400);
+  const s2 = await page.evaluate(() => window.__shared);
+  assert.match(s2[1].text, /^حفل زواج: محمد سالم/);
+  // condolences have no host field
+  await browser.close();
+});
