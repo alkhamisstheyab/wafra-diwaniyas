@@ -275,3 +275,5 @@ body{font-size:16px}
 /* a field the image reader was not sure about */
 .unclear{outline:2px solid var(--wed);outline-offset:1px;background:var(--wed-soft)}
 .unclear-note{margin:0 0 4px;color:var(--ink);background:var(--wed-soft)}
+.msgpick .host-in{flex:1 1 100%;margin-bottom:6px}
+.share-again{position:fixed;inset-inline:12px;bottom:16px;z-index:60;background:var(--surface);box-shadow:0 6px 24px rgb(0 0 0/.18)}

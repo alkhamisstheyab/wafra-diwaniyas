@@ -242,13 +242,15 @@ test('media backup copies each used file once and skips when Drive is nearly ful
 
 test('weekly email sends the whole spreadsheet as Excel to BACKUP_EMAIL', () => {
   let asked = '';
-  const G = fresh({ fetch: (url, o) => { asked = url + ' ' + o.headers.Authorization; return { getResponseCode: () => 200, getBlob: () => ({ name: '', setName(n) { this.name = n; return this; } }) }; } });
+  const G = fresh({ fetch: (url, o) => { asked = url + ' ' + o.headers.Authorization; return { getResponseCode: () => 200, getBlob: () => ({ name: '', type: '', setName(n) { this.name = n; return this; }, setContentType(t) { this.type = t; return this; } }) }; } });
   G.props.BACKUP_EMAIL = 'alkhamisstheyab@gmail.com';
   assert.equal(G.api.weeklyEmailBackup().ok, true);
   assert.match(asked, /export\?format=xlsx Bearer token/);
   assert.equal(G.mails.length, 1);
   assert.equal(G.mails[0].to, 'alkhamisstheyab@gmail.com');
-  assert.match(G.mails[0].attachments[0].name, /\.xlsx$/);
+  // ASCII name and an explicit type, so phones recognise and open the attachment (found on the first weekly email)
+  assert.match(G.mails[0].attachments[0].name, /^wafra-diwaniyas-backup-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  assert.equal(G.mails[0].attachments[0].type, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   assert.match(G.mails[0].body, /المناسبات: 4/);
   G.props.EMAIL_BACKUP = 'off';
   G.api.weeklyEmailBackup();
@@ -256,7 +258,7 @@ test('weekly email sends the whole spreadsheet as Excel to BACKUP_EMAIL', () => 
 });
 
 test('setupBackups schedules daily and Friday backups', () => {
-  const G = fresh({ fetch: () => ({ getResponseCode: () => 200, getBlob: () => ({ setName() { return this; } }) }) });
+  const G = fresh({ fetch: () => ({ getResponseCode: () => 200, getBlob: () => ({ setName() { return this; }, setContentType() { return this; } }) }) });
   G.api.setupBackups();
   assert.ok(G.triggers.some(t => t.fn === 'dailyBackup' && t.hour === 3 && t.tz === 'Asia/Kuwait'));
   assert.ok(G.triggers.some(t => t.fn === 'weeklyEmailBackup' && t.weekday === 'FRIDAY' && t.hour === 5));

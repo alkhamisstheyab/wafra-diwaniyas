@@ -18,11 +18,25 @@ function diwInvite(d){const L=["☕ حياكم ب"+d.name];
   else if(d.offDates.length)L.push("⚠️ معتذر يوم "+d.offDates.slice(0,3).map(x=>fmtLong.format(parse(x))).join("، "));
   if(d.phone)L.push("للتواصل: "+d.phone);if(safeUrl(d.mapUrl))L.push("الموقع: "+d.mapUrl);if(d.notes)L.push(d.notes);
   L.push("حيّاكم الله ويا هلا بالجميع 🤍","","📲 التفاصيل في تطبيق دواوين الوفرة:",dwLink(d));return L.join("\n")}
+/* The photo is prepared before the tap that shares it: iPhone allows sharing only straight after a tap, so a photo
+   downloaded after the tap made the share fail and the invitation went out without it. Prepared files are kept by photo id. */
+const PREP=new Map();
+function prepPhoto(photo,fname){const id=driveId(photo);if(!id||!navigator.canShare)return null;
+  if(!PREP.has(id))PREP.set(id,fetch("/img?id="+id+"&w=1200").then(r=>r.ok?r.blob():null).then(b=>b?new File([b],fname,{type:b.type||"image/jpeg"}):null).catch(()=>null));
+  return PREP.get(id)}
 async function shareText(text,photo,fname){const id=driveId(photo);
-  if(id&&navigator.canShare){try{const r=await fetch("/img?id="+id);if(r.ok){const blob=await r.blob();const file=new File([blob],fname,{type:blob.type||"image/jpeg"});
-      if(navigator.canShare({files:[file]})){await navigator.share({files:[file],text});return}}}catch(e){if(e&&e.name==="AbortError")return}}
+  if(id&&navigator.canShare){const file=await prepPhoto(photo,fname);
+    if(file&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],text});return}
+      catch(e){if(e&&e.name==="AbortError")return;
+        /* the phone refused because time passed since the tap: one more tap shares the photo and the text together */
+        if(e&&e.name==="NotAllowedError"){shareAgain(file,text);return}}}}
   if(navigator.share&&!id){try{await navigator.share({text});return}catch(e){if(e&&e.name==="AbortError")return}}
   location.href="https://wa.me/?text="+encodeURIComponent(text)}
+function shareAgain(file,text){const old=document.querySelector(".share-again");if(old)old.remove();
+  const box=el("div",{class:"confirm share-again"},"الدعوة جاهزة مع الصورة:",
+    el("button",{class:"btn sm",type:"button",onclick:async()=>{box.remove();try{await navigator.share({files:[file],text})}catch(e){if(!e||e.name!=="AbortError")location.href="https://wa.me/?text="+encodeURIComponent(text)}}},"📤 إرسال"),
+    el("button",{class:"btn sm ghost",type:"button",onclick:()=>box.remove()},"إلغاء"));
+  document.body.append(box)}
 /* short invitations in the owner's own style */
 function diwNextDay(d){const t=todayStr();for(let i=0;i<14;i++){const day=addDays(t,i);const wd=parse(day).getDay();
     if((!d.days.length||d.days.includes(wd))&&!d.offDates.includes(day))return i===0?"اليوم":i===1?"غداً":"يوم "+DAYS[wd]}return"اليوم"}
@@ -31,13 +45,14 @@ function diwShort(d,mode){const when=diwNextDay(d),time=d.hours?" "+d.hours:"";
   if(d.owner)L.push("","أخوكم",d.owner);if(safeUrl(d.mapUrl))L.push("",d.mapUrl);return L.join("\n")}
 const shareDiw=(d,mode)=>shareText(mode==="full"?diwInvite(d):diwShort(d,mode),d.photo||d.logo,"دعوة ديوان.jpg");
 function pickDiwShare(btn,d){const box=btn.closest(".actions");const old=box.parentNode.querySelector(".msgpick");if(old){old.remove();return}
+  prepPhoto(d.photo||d.logo,"دعوة ديوان.jpg"); /* ready before the tap that shares it (iPhone) */
   const go=m=>{p.remove();shareDiw(d,m)};
   const p=el("div",{class:"confirm msgpick"},"نوع الدعوة:",
     el("button",{class:"btn sm",type:"button",onclick:()=>go("weekly")},"حياكم ("+diwNextDay(d)+")"),
     el("button",{class:"btn sm",type:"button",onclick:()=>go("back")},"عودة بعد الاعتذار"),
     el("button",{class:"btn sm",type:"button",onclick:()=>go("full")},"التفاصيل كاملة"),
     el("button",{class:"btn sm ghost",type:"button",onclick:()=>p.remove()},"إلغاء"));box.after(p)}
-async function shareEvent(ev,mode){return shareText(announce(ev,mode),ev.photo,"دعوة.jpg")}
+async function shareEvent(ev,mode,host){return shareText(announce(ev,mode,host),ev.photo,"دعوة.jpg")}
 /* family line and burial text for condolences */
 const famPhrase=f=>{f=String(f||"").trim();if(!f)return"";return /^(آل|ال\s|عائلة|أسرة)/.test(f)?f:"عائلة "+f};
 const BURIAL_TIMES=["صباحاً","بعد صلاة العصر","بعد صلاة العشاء"],CEMS=["الصليبخات","صبحان","الجهراء"];
@@ -49,14 +64,14 @@ function whenPhrase(ev){const t=todayStr();
   if(ev.endDate<t)return"";
   if(ev.kind==="condolence")return "";
   return ev.startDate===t?"اليوم":"مستمر حتى "+fmtLong.format(parse(ev.endDate))}
-function announce(ev,mode){const L=[];
+function announce(ev,mode,host){const L=[];host=String(host||"").trim().slice(0,80);
   if(mode==="remind"){const w=whenPhrase(ev);L.push("🔔 "+(ev.kind==="condolence"?"تذكير بالعزاء":ev.kind==="dinner"?"تذكير بدعوة "+inviteWord(itypeOf(ev)):"تذكير بحفل الزواج")+(w?" — "+w:""),"")}const range=ev.endDate&&ev.endDate!==ev.startDate?("من "+fmtLong.format(parse(ev.startDate))+" إلى "+fmtLong.format(parse(ev.endDate))):fmtLong.format(parse(ev.startDate));
   const who=ev.person+(ev.family&&!ev.person.includes(ev.family)?" "+ev.family:"");
   if(ev.kind==="condolence"){const fp=famPhrase(ev.family);if(fp)L.push("🤲 عزاء "+fp);L.push("انتقل إلى رحمة الله تعالى: "+ev.person);
     if(ev.burial)L.push((isWaiting(ev.burial)?"":"الدفن: ")+prettyBurial(ev.burial));
     if(ev.venue||ev.area)L.push("العزاء للرجال: "+[ev.venue,ev.area].filter(Boolean).join("، "));if(ev.menTime)L.push("الوقت: "+ev.menTime);if(ev.womenVenue||ev.womenTime)L.push("العزاء للنساء: "+[ev.womenVenue,ev.womenTime].filter(Boolean).join(" · "))}
   else if(ev.kind==="dinner"){L.push((/قهو/.test(itypeOf(ev))?"☕":"🍽️")+" يتشرف "+who+" بدعوتكم لحضور "+inviteWord(itypeOf(ev))+(ev.reason?" بمناسبة "+ev.reason:""));L.push("المكان: "+[ev.venue,ev.area].filter(Boolean).join("، "));L.push(range+(ev.menTime?" · "+ev.menTime:""));if(ev.womenVenue||ev.womenTime)L.push("النساء: "+[ev.womenVenue,ev.womenTime].filter(Boolean).join(" · "))}
-  else{L.push("حفل زواج: "+who);L.push("المكان: "+[ev.venue,ev.area].filter(Boolean).join("، "));L.push(range+(ev.menTime?" · الرجال: "+ev.menTime:""));if(ev.womenVenue||ev.womenTime)L.push("النساء: "+[ev.womenVenue,ev.womenTime].filter(Boolean).join(" · "))}
+  else{L.push(host?"💍 يتشرف "+host+" بدعوتكم لحضور حفل زواج "+who:"حفل زواج: "+who);L.push("المكان: "+[ev.venue,ev.area].filter(Boolean).join("، "));L.push(range+(ev.menTime?" · الرجال: "+ev.menTime:""));if(ev.womenVenue||ev.womenTime)L.push("النساء: "+[ev.womenVenue,ev.womenTime].filter(Boolean).join(" · "))}
   if(ev.contact)L.push("للتواصل: "+ev.contact);if(safeUrl(ev.mapUrl))L.push("الموقع: "+ev.mapUrl);if(ev.notes)L.push(ev.notes);
   L.push(ev.kind==="condolence"?"إنا لله وإنا إليه راجعون":ev.kind==="dinner"?"حيّاكم الله 🤍":"بارك الله لهما وبارك عليهما وجمع بينهما في خير");
   L.push("","📲 التفاصيل في تطبيق دواوين الوفرة:",evLink(ev));return L.join("\n")}

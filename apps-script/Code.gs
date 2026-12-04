@@ -1262,7 +1262,8 @@ function weeklyEmailBackup() {
     { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) { logError('weeklyEmailBackup', 'تصدير الجدول فشل: HTTP ' + r.getResponseCode()); return { ok: false }; }
   const day = today_();
-  const blob = r.getBlob().setName('دواوين الوفرة - نسخة ' + day + '.xlsx');
+  // اسم الملف بحروف لاتينية: الاسم العربي يُرمَّز في البريد، فلا يتعرف جوال آيفون على نوع الملف ولا يفتحه
+  const blob = r.getBlob().setContentType('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').setName('wafra-diwaniyas-backup-' + day + '.xlsx');
   const counts = Object.keys(SECTIONS).map(k => (nameFor(k) || k) + ': ' + readRows(k).length).join('\n');
   MailApp.sendEmail({
     to: to,
