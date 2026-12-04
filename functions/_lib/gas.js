@@ -76,7 +76,9 @@ async function kvGet(env) {
 
 // Reads Apps Script and stores the result where it is newer. Returns the newest copy known to this request.
 export async function refreshPublic(env) {
-  const data = await gas(env, { op: "public" }, 12000);
+  // Apps Script can take 15-20 s to build the public copy (measured 18 s on 4 Dec 2026). A shorter limit made every
+  // refresh fail, so visitors kept seeing the last saved copy and new saves did not reach them.
+  const data = await gas(env, { op: "public" }, 28000);
   if (!data || !data.ok) throw new Error("public read failed: " + (data && data.error));
   data.checkedAt = Date.now();
   const cache = edge();
