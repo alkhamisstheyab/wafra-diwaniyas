@@ -45,6 +45,7 @@ function diwShort(d,mode){const when=diwNextDay(d),time=d.hours?" "+d.hours:"";
   if(d.owner)L.push("","أخوكم",d.owner);if(safeUrl(d.mapUrl))L.push("",d.mapUrl);return L.join("\n")}
 const shareDiw=(d,mode)=>shareText(mode==="full"?diwInvite(d):diwShort(d,mode),d.photo||d.logo,"دعوة ديوان.jpg");
 function pickDiwShare(btn,d){const box=btn.closest(".actions");const old=box.parentNode.querySelector(".msgpick");if(old){old.remove();return}
+  prepPhoto(d.photo||d.logo,"دعوة ديوان.jpg"); /* ready before the tap that shares it (iPhone) */
   const go=m=>{p.remove();shareDiw(d,m)};
   const p=el("div",{class:"confirm msgpick"},"نوع الدعوة:",
     el("button",{class:"btn sm",type:"button",onclick:()=>go("weekly")},"حياكم ("+diwNextDay(d)+")"),

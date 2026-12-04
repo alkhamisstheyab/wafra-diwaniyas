@@ -854,3 +854,29 @@ test('wedding invitation: the host name typed when sharing starts the message, i
   // condolences have no host field
   await browser.close();
 });
+
+test('diwan invitation: the photo is ready before the tap and goes with the message (iPhone), with one more tap if the phone refuses', async () => {
+  const G = makeServer();
+  G.sheets['الدواوين'].d[1][11] = 'https://drive.google.com/file/d/DIWANPHOTO12345678901234/view';
+  const { browser, page, ctx } = await newPage(G);
+  await ctx.addInitScript(() => {
+    window.__shared = []; window.__refuse = 1;
+    navigator.canShare = () => true;
+    navigator.share = async d => { if (window.__refuse > 0) { window.__refuse--; const e = new Error('no gesture'); e.name = 'NotAllowedError'; throw e; } window.__shared.push({ text: d.text, files: (d.files || []).map(f => f.name) }); };
+  });
+  const imgs = [];
+  page.on('request', r => { if (r.url().includes('/img?id=DIWANPHOTO12345678901234&w=1200')) imgs.push(r.url()); });
+  await open(page, '#diwaniyas');
+  const card = page.locator('#view-diwaniyas article').first();
+  await card.locator('button:has-text("واتساب"), button:has-text("دعوة")').first().click();
+  await page.waitForTimeout(500);
+  assert.ok(imgs.length >= 1, 'prepared when the menu opens');
+  await page.locator('.msgpick button').first().click();
+  await page.waitForTimeout(400);
+  await page.locator('.share-again button:has-text("إرسال")').click();
+  await page.waitForTimeout(300);
+  const s = await page.evaluate(() => window.__shared);
+  assert.equal(s.length, 1);
+  assert.deepEqual(s[0].files, ['دعوة ديوان.jpg']);
+  await browser.close();
+});
