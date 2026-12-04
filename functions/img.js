@@ -27,7 +27,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
   if (!/^[\w-]{20,80}$/.test(id)) return new Response("bad id", { status: 400 });
   let allowed;
   try { allowed = publishedIds(await getPublic(env, { waitUntil })); } catch (e) { return new Response("unavailable", { status: 503 }); }
-  if (!allowed.has(id)) return new Response("not found", { status: 404 });
+  if (!allowed.has(id)) return new Response("not found: not in published data", { status: 404 });
   const asked = Number(new URL(request.url).searchParams.get("w")) || 1600;
   const w = WIDTHS.find(x => x >= asked) || 1600;
   const cache = typeof caches !== "undefined" ? caches.default : null;
@@ -39,7 +39,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
     const r = await fetch(`https://drive.google.com/thumbnail?id=${id}&sz=w${w}`, { redirect: "follow", signal: ctl.signal });
     const type = (r.headers.get("content-type") || "").split(";")[0].trim();
     const len = Number(r.headers.get("content-length") || 0);
-    if (!r.ok || !/^image\/(jpeg|png|webp|gif)$/.test(type) || len > MAX_BYTES) return new Response("not found", { status: 404 });
+    if (!r.ok || !/^image\/(jpeg|png|webp|gif)$/.test(type) || len > MAX_BYTES) return new Response("not found: drive " + r.status + " " + (type || "-") + " " + len, { status: 404 });
     const buf = await r.arrayBuffer();
     if (buf.byteLength > MAX_BYTES) return new Response("too large", { status: 413 });
     const res = new Response(buf, { headers: { "content-type": type, "cache-control": "public, max-age=3600", "content-disposition": "inline" } });
