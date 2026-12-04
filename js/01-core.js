@@ -58,8 +58,8 @@ function el(tag,attrs,...kids){const e=document.createElement(tag);if(attrs)for(
 let toastT;function toast(msg){const t=$("#toast");t.textContent=msg;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
 async function copy(text,btn){try{await navigator.clipboard.writeText(text);toast("تم النسخ")}catch(e){const ta=el("textarea",{class:"search",readonly:""});ta.value=text;ta.style.minHeight="120px";btn.closest(".actions").after(ta);ta.select();toast("حدّد النص وانسخه يدوياً")}}
 function imgUrl(u){u=(u||"").trim();if(!/^https:\/\//i.test(u))return null;
-  const m=u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)([\w-]{20,})/)||u.match(/[?&]id=([\w-]{20,})/);
-  if(m&&/google\.com/.test(u))return"/img?id="+m[1]+"&w=640";return u}
+  const m=u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)([\w-]{20,})/)||u.match(/googleusercontent\.com\/d\/([\w-]{20,})/)||u.match(/[?&]id=([\w-]{20,})/);
+  if(m&&/google(?:usercontent)?\.com/.test(u))return"/img?id="+m[1]+"&w=640";return u}
 /* the proxy serves published photos only, sized and cached at the edge; anything else falls back to Google once */
 function imgFallback(im,u){im.addEventListener("error",()=>{const m=String(im.src).match(/\/img\?id=([\w-]{20,})/);if(m&&!im.dataset.fb){im.dataset.fb="1";im.src="https://drive.google.com/thumbnail?id="+m[1]+"&sz=w640"}else im.remove()})}
 function photoEl(u,alt){const src=imgUrl(u);if(!src)return null;const im=el("img",{class:"photo",src,alt,loading:"lazy",decoding:"async",width:"640",height:"480",referrerpolicy:"no-referrer",role:"button",tabindex:"0","aria-label":"تكبير الصورة"});

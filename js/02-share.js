@@ -6,7 +6,7 @@ function evKey(start,person){const t=String(start||"")+"|"+String(person||"").tr
 /* share links point to the official site; a preview copy (branch.wafra-diwaniyas.pages.dev) links to itself so it can be tested */
 const SITE=/\.wafra-diwaniyas\.pages\.dev$/.test(location.hostname)?location.origin:"https://wafra-diwaniyas.pages.dev";
 const evLink=ev=>SITE+"/e/"+(ev._id||evKey(ev.startDate,ev.person));
-function driveId(u){const m=String(u||"").match(/(?:\/file\/d\/|[?&]id=)([\w-]{20,})/);return m?m[1]:null}
+function driveId(u){u=String(u||"");if(!/(?:google\.com|googleusercontent\.com)\//.test(u))return null;const m=u.match(/(?:\/file\/d\/|googleusercontent\.com\/d\/|[?&]id=)([\w-]{20,})/);return m?m[1]:null}
 const dwKey=d=>evKey("dw",d.name);
 const dwLink=d=>SITE+"/d/"+(d._id||dwKey(d));
 function diwInvite(d){const L=["☕ حياكم ب"+d.name];
@@ -22,14 +22,16 @@ function diwInvite(d){const L=["☕ حياكم ب"+d.name];
    downloaded after the tap made the share fail and the invitation went out without it. Prepared files are kept by photo id. */
 const PREP=new Map();
 function prepPhoto(photo,fname){const id=driveId(photo);if(!id||!navigator.canShare)return null;
-  if(!PREP.has(id))PREP.set(id,fetch("/img?id="+id+"&w=1200").then(r=>r.ok?r.blob():null).then(b=>b?new File([b],fname,{type:b.type||"image/jpeg"}):null).catch(()=>null));
+  /* a failed download is forgotten, so the next tap tries again */
+  if(!PREP.has(id))PREP.set(id,fetch("/img?id="+id+"&w=1200").then(r=>r.ok?r.blob():null).then(b=>b?new File([b],fname,{type:b.type||"image/jpeg"}):null).catch(()=>null).then(f=>{if(!f)PREP.delete(id);return f}));
   return PREP.get(id)}
 async function shareText(text,photo,fname){const id=driveId(photo);
   if(id&&navigator.canShare){const file=await prepPhoto(photo,fname);
     if(file&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],text});return}
       catch(e){if(e&&e.name==="AbortError")return;
-        /* the phone refused because time passed since the tap: one more tap shares the photo and the text together */
-        if(e&&e.name==="NotAllowedError"){shareAgain(file,text);return}}}}
+        /* the phone refused (usually because the photo took a moment to download after the tap):
+           one more tap shares the photo and the text together */
+        shareAgain(file,text);return}}}
   if(navigator.share&&!id){try{await navigator.share({text});return}catch(e){if(e&&e.name==="AbortError")return}}
   location.href="https://wa.me/?text="+encodeURIComponent(text)}
 function shareAgain(file,text){const old=document.querySelector(".share-again");if(old)old.remove();
@@ -43,9 +45,11 @@ function diwNextDay(d){const t=todayStr();for(let i=0;i<14;i++){const day=addDay
 function diwShort(d,mode){const when=diwNextDay(d),time=d.hours?" "+d.hours:"";
   const L=mode==="back"?["السادة رواد "+d.name+" الكرام","","نعاود استقبالكم في ديوانكم "+when+time]:["حياكم "+when+" الديوانية"+time];
   if(d.owner)L.push("","أخوكم",d.owner);if(safeUrl(d.mapUrl))L.push("",d.mapUrl);return L.join("\n")}
-const shareDiw=(d,mode)=>shareText(mode==="full"?diwInvite(d):diwShort(d,mode),d.photo||d.logo,"دعوة ديوان.jpg");
+/* the diwan photo, or its logo when the photo is not a Drive file */
+const diwPhoto=d=>[d.photo,d.logo].find(driveId)||d.photo||d.logo;
+const shareDiw=(d,mode)=>shareText(mode==="full"?diwInvite(d):diwShort(d,mode),diwPhoto(d),"دعوة.jpg");
 function pickDiwShare(btn,d){const box=btn.closest(".actions");const old=box.parentNode.querySelector(".msgpick");if(old){old.remove();return}
-  prepPhoto(d.photo||d.logo,"دعوة ديوان.jpg"); /* ready before the tap that shares it (iPhone) */
+  prepPhoto(diwPhoto(d),"دعوة.jpg"); /* ready before the tap that shares it (iPhone) */
   const go=m=>{p.remove();shareDiw(d,m)};
   const p=el("div",{class:"confirm msgpick"},"نوع الدعوة:",
     el("button",{class:"btn sm",type:"button",onclick:()=>go("weekly")},"حياكم ("+diwNextDay(d)+")"),

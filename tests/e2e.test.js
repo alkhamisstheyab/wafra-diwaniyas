@@ -877,6 +877,33 @@ test('diwan invitation: the photo is ready before the tap and goes with the mess
   await page.waitForTimeout(300);
   const s = await page.evaluate(() => window.__shared);
   assert.equal(s.length, 1);
-  assert.deepEqual(s[0].files, ['دعوة ديوان.jpg']);
+  assert.deepEqual(s[0].files, ['دعوة.jpg']);
+  await browser.close();
+});
+
+test('diwan invitation: a photo from another site falls back to the Drive logo, and any refusal offers one more tap', async () => {
+  const G = makeServer();
+  G.sheets['الدواوين'].d[1][11] = 'https://example.com/diwan.jpg';
+  G.sheets['الدواوين'].d[1][12] = 'https://lh3.googleusercontent.com/d/DIWANLOGO123456789012345';
+  const { browser, page, ctx } = await newPage(G);
+  await ctx.addInitScript(() => {
+    window.__shared = []; window.__refuse = 1;
+    navigator.canShare = () => true;
+    navigator.share = async d => { if (window.__refuse > 0) { window.__refuse--; throw new TypeError('share failed'); } window.__shared.push({ text: d.text, files: (d.files || []).map(f => f.name) }); };
+  });
+  const imgs = [];
+  page.on('request', r => { if (r.url().includes('/img?id=DIWANLOGO123456789012345&w=1200')) imgs.push(r.url()); });
+  await open(page, '#diwaniyas');
+  const card = page.locator('#view-diwaniyas article').first();
+  await card.locator('button:has-text("دعوة واتساب")').click();
+  await page.waitForTimeout(500);
+  assert.ok(imgs.length >= 1, 'the logo is prepared when the photo is not a Drive file');
+  await page.locator('.msgpick button').first().click();
+  await page.waitForTimeout(400);
+  await page.locator('.share-again button:has-text("إرسال")').click();
+  await page.waitForTimeout(300);
+  const s = await page.evaluate(() => window.__shared);
+  assert.equal(s.length, 1);
+  assert.deepEqual(s[0].files, ['دعوة.jpg']);
   await browser.close();
 });
