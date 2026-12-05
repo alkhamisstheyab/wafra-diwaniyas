@@ -59,12 +59,12 @@ function dirCard(key,x){const D=DIRS[key];const facts=el("dl",{class:"facts"});
     key==="rentals"&&x.rent?el("div",{class:"price",text:x.rent+" د.ك شهرياً"}):null,
     key==="rentals"&&x.details?el("div",{class:"ad-details",text:x.details}):null,facts,x.notes?el("div",{class:"ad-details",text:x.notes}):null,
     x.phone?el("div",{class:"mono js-4df9fc",text:x.phone}):null,
-    el("div",{class:"actions"},x.phone?el("a",{class:"btn sm primary",href:"tel:"+x.phone},"اتصال"):null,
-      x.phone?el("a",{class:"btn sm",href:"https://wa.me/"+waNum(x.phone),target:"_blank",rel:"noopener"},"واتساب"):null,
-      safeUrl(x.map)?el("a",{class:"btn sm",href:x.map,target:"_blank",rel:"noopener"},"الموقع"):null,
+    el("div",{class:"actions"},x.phone?el("a",{class:"btn sm primary call",href:"tel:"+x.phone},ic("phone"),"اتصال"):null,
+      x.phone?el("a",{class:"btn sm wa",href:"https://wa.me/"+waNum(x.phone),target:"_blank",rel:"noopener"},ic("whatsapp"),"واتساب"):null,
+      safeUrl(x.map)?el("a",{class:"btn sm map",href:x.map,target:"_blank",rel:"noopener"},ic("pin"),"الموقع"):null,
       safeUrl(x.link)?el("a",{class:"btn sm",href:x.link,target:"_blank",rel:"noopener"},"الحساب"):null,
-      el("button",{class:"btn sm",type:"button",onclick:()=>shareText(dirText(key,x),x.photo,D.one+".jpg")},"مشاركة"),
-      admin.on&&x._row?el("button",{class:"btn sm ghost",type:"button",onclick:()=>openDirForm(key,x)},"تعديل"):null,
+      el("button",{class:"btn sm share",type:"button",onclick:()=>shareText(dirText(key,x),x.photo,D.one+".jpg")},ic("share"),"مشاركة"),
+      admin.on&&x._row?el("button",{class:"btn sm ghost edit",type:"button",onclick:()=>openDirForm(key,x)},ic("edit"),"تعديل"):null,
       admin.on&&x._row?el("button",{class:"btn sm ghost",type:"button",onclick:e=>pickMove(e.currentTarget,key,x)},"نقل إلى قسم آخر"):null))}
 function renderPrayer(){const box=$("#prayerBox");if(!box)return;const t=todayStr(),p=ptOf(t);const n=kwNow(),now=n.getHours()*60+n.getMinutes();
   const list=[["fajr","الفجر"],["sunrise","الشروق"],["dhuhr","الظهر"],["asr","العصر"],["maghrib","المغرب"],["isha","العشاء"]];
@@ -73,7 +73,7 @@ function renderPrayer(){const box=$("#prayerBox");if(!box)return;const t=todaySt
   box.replaceChildren(el("h2",{text:"🕌 مواقيت الصلاة في الوفرة"+(next?" · باقي "+leftTxt+" على "+next[1]:(()=>{const d=new Date(n.getTime()+864e5),iso=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()),l=ptOf(iso).fajr+1440-now;return " · باقي "+(l>=60?Math.floor(l/60)+" س "+(l%60)+" د":l+" دقيقة")+" على الفجر"})())}),
     el("div",{class:"ptimes"},...list.map(([k,l])=>el("div",{class:next&&next[0]===k?"next":""},el("b",{text:fmt(p[k])}),l))),
     el("div",{class:"prow"},el("div",{class:"hijri js-11a508",text:"مواقيت تقريبية لمدينة الوفرة، قد تختلف دقيقة أو دقيقتين عن تقويم الأوقاف."}),
-      el("button",{type:"button",class:"btn sm",onclick:e=>sharePrayer(e.currentTarget)},next?"📤 مشاركة مواقيت اليوم":"📤 مشاركة مواقيت الغد")))}
+      el("button",{type:"button",class:"btn sm",onclick:e=>sharePrayer(e.currentTarget)},ic("share"),next?"مشاركة مواقيت اليوم":"مشاركة مواقيت الغد")))}
 const PR_LIST=[["fajr","الفجر","🌅"],["sunrise","الشروق","☀️"],["dhuhr","الظهر","🕛"],["asr","العصر","🌤️"],["maghrib","المغرب","🌇"],["isha","العشاء","🌙"]];
 const prFmt=m=>{const h=Math.floor(m/60)%24,mm=m%60;return(h%12||12)+":"+pad(mm)};const prAmPm=m=>Math.floor(m/60)%24<12?"ص":"م";
 function prayerDay(){const n=kwNow(),now=n.getHours()*60+n.getMinutes(),t=todayStr();return ptOf(t).isha>now?t:addDays(t,1)}

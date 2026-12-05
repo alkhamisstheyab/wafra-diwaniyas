@@ -10,7 +10,7 @@ const CONFIG={
 /* ===================================================== */
 const DAYS=["الأحد","الإثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
 const $=s=>document.querySelector(s);
-const state={events:[],diw:[],filter:"all",tab:"events",loaded:{e:false,d:false},kind:"condolence"};
+const state={events:[],diw:[],filter:"all",tab:"home",loaded:{e:false,d:false},kind:"condolence"};
 const pad=n=>String(n).padStart(2,"0");
 /* Kuwait wall-clock time (UTC+3, no daylight saving), whatever the visitor's phone time zone is */
 const kwNow=()=>{const d=new Date();return new Date(d.getTime()+(d.getTimezoneOffset()+180)*60000)};
@@ -55,6 +55,10 @@ function fmtSlot(x){if(!x||!x.p)return"";let t=PL[x.p]||"";if(hasHour(x.p)&&x.fr
 const fmtSlots=a=>(a||[]).map(fmtSlot).filter(Boolean).join(" و");
 
 function el(tag,attrs,...kids){const e=document.createElement(tag);if(attrs)for(const k in attrs){if(k==="class")e.className=attrs[k];else if(k==="text")e.textContent=attrs[k];else if(k.startsWith("on"))e.addEventListener(k.slice(2),attrs[k]);else e.setAttribute(k,attrs[k])}for(const c of kids){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(c))}return e}
+/* an icon from the sprite in index.html (v1.1): ic("share") */
+const SVGNS="http://www.w3.org/2000/svg";
+function ic(name,cls){const s=document.createElementNS(SVGNS,"svg");s.setAttribute("class",cls||"ic");s.setAttribute("aria-hidden","true");s.setAttribute("focusable","false");
+  const u=document.createElementNS(SVGNS,"use");u.setAttribute("href","#i-"+name);s.append(u);return s}
 let toastT;function toast(msg){const t=$("#toast");t.textContent=msg;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
 async function copy(text,btn){try{await navigator.clipboard.writeText(text);toast("تم النسخ")}catch(e){const ta=el("textarea",{class:"search",readonly:""});ta.value=text;ta.style.minHeight="120px";btn.closest(".actions").after(ta);ta.select();toast("حدّد النص وانسخه يدوياً")}}
 function imgUrl(u){u=(u||"").trim();if(!/^https:\/\//i.test(u))return null;

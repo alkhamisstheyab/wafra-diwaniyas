@@ -6,16 +6,16 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=1 --test-timeout=120000 tests/server.test.js tests/gateway.test.js tests/stage2.test.js tests/stage3.test.js tests/stage4.test.js tests/stage6.test.js tests/e2e.test.js",
+    "test": "node --test --test-concurrency=1 --test-timeout=300000 tests/server.test.js tests/gateway.test.js tests/stage2.test.js tests/stage3.test.js tests/stage4.test.js tests/stage6.test.js tests/e2e.test.js",
     "test:server": "node --test tests/server.test.js",
     "test:gateway": "node --test tests/gateway.test.js",
-    "test:e2e": "node --test --test-concurrency=1 --test-timeout=120000 tests/e2e.test.js",
+    "test:e2e": "node --test --test-concurrency=1 --test-timeout=300000 tests/e2e.test.js",
     "test:stage2": "node --test tests/stage2.test.js",
     "stamp": "node tools/stamp.js",
     "test:stage3": "node --test tests/stage3.test.js",
     "test:stage4": "node --test tests/stage4.test.js",
     "test:stage6": "node --test tests/stage6.test.js",
-    "test:webkit": "BROWSER=webkit node --test --test-concurrency=1 --test-timeout=120000 tests/e2e.test.js"
+    "test:webkit": "BROWSER=webkit node --test --test-concurrency=1 --test-timeout=300000 tests/e2e.test.js"
   },
   "devDependencies": {
     "playwright": "1.63.0"

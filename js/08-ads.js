@@ -37,10 +37,10 @@ function adCard(a){const st=evStatus(a);const facts=el("dl",{class:"facts"});con
   return el("article",{class:"dcard",id:"ad-"+(a._id||adKey(a)),"data-k":"ad-"+adKey(a)},photoEl(a.photo,a.title),videoEl(a.video),
     el("div",{class:"row"},el("span",{class:"chip "+(a.perm||st==="now"?"now":"soon"),text:a.perm?"دائم":st==="now"?"جارٍ الآن":"قادم"}),a.org?el("span",{class:"chip soft",text:a.org}):null),
     el("h3",{text:a.title}),a.perm?null:el("div",{class:"ad-when",text:adWhen(a)}),facts,a.details?el("div",{class:"ad-details",text:a.details}):null,
-    el("div",{class:"actions"},el("button",{class:"btn sm",type:"button",onclick:()=>shareText(adText(a),a.photo,"إعلان.jpg")},"مشاركة واتساب"),
+    el("div",{class:"actions"},el("button",{class:"btn sm share",type:"button",onclick:()=>shareText(adText(a),a.photo,"إعلان.jpg")},ic("whatsapp"),"مشاركة واتساب"),
       safeUrl(a.link)?el("a",{class:"btn sm",href:a.link,target:"_blank",rel:"noopener"},"الرابط"):null,
-      safeUrl(a.mapUrl)?el("a",{class:"btn sm",href:a.mapUrl,target:"_blank",rel:"noopener"},"الموقع"):null,
-      admin.on&&a._row?el("button",{class:"btn sm ghost",onclick:()=>openEdit("ads",a)},"تعديل"):null,
+      safeUrl(a.mapUrl)?el("a",{class:"btn sm map",href:a.mapUrl,target:"_blank",rel:"noopener"},ic("pin"),"الموقع"):null,
+      admin.on&&a._row?el("button",{class:"btn sm ghost edit",onclick:()=>openEdit("ads",a)},ic("edit"),"تعديل"):null,
       admin.on&&a._row?el("button",{class:"btn sm ghost",type:"button",onclick:e=>pickMove(e.currentTarget,"ads",a)},"نقل إلى قسم آخر"):null))}
 function renderAds(){const out=$("#adOut");out.replaceChildren();const list=state.ads.filter(a=>a.perm||evStatus(a)!=="past").sort((x,y)=>x.startDate.localeCompare(y.startDate));
   $("#nAds").textContent=list.length;

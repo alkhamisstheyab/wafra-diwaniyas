@@ -30,16 +30,16 @@ function svCard(v){return el("article",{class:"dcard",id:"sv-"+svKey(v)},
     el("div",{class:"dhead"},v.photo?logoEl({logo:v.photo,name:v.name}):null,el("div",{class:"js-3922d3"},el("h3",{text:v.name}),el("div",{class:"row js-96ad60"},...v.crafts.map(c=>el("span",{class:"chip now",text:c}))))),
     el("div",{class:"mono js-b5d358",text:v.phone}),
     v.areas?el("div",{class:"hijri",text:"يخدم: "+v.areas}):null,v.notes?el("div",{class:"ad-details",text:v.notes}):null,
-    el("div",{class:"actions"},el("a",{class:"btn sm primary",href:"tel:"+v.phone},"اتصال"),
-      el("a",{class:"btn sm",href:"https://wa.me/"+waNum(v.phone),target:"_blank",rel:"noopener"},"واتساب"),
-      el("button",{class:"btn sm",type:"button",onclick:e=>copy(v.phone,e.currentTarget)},"نسخ الرقم"),
-      el("button",{class:"btn sm",type:"button",onclick:()=>shareText(svText(v),"","")},"مشاركة"),
-      safeUrl(v.mapUrl)?el("a",{class:"btn sm",href:v.mapUrl,target:"_blank",rel:"noopener"},"الموقع"):null,
-      admin.on&&v._row?el("button",{class:"btn sm ghost",onclick:()=>openSvForm(v)},"تعديل"):null,
+    el("div",{class:"actions"},el("a",{class:"btn sm primary call",href:"tel:"+v.phone},ic("phone"),"اتصال"),
+      el("a",{class:"btn sm wa",href:"https://wa.me/"+waNum(v.phone),target:"_blank",rel:"noopener"},ic("whatsapp"),"واتساب"),
+      el("button",{class:"btn sm",type:"button",onclick:e=>copy(v.phone,e.currentTarget)},ic("copy"),"نسخ الرقم"),
+      el("button",{class:"btn sm share",type:"button",onclick:()=>shareText(svText(v),"","")},ic("share"),"مشاركة"),
+      safeUrl(v.mapUrl)?el("a",{class:"btn sm map",href:v.mapUrl,target:"_blank",rel:"noopener"},ic("pin"),"الموقع"):null,
+      admin.on&&v._row?el("button",{class:"btn sm ghost edit",onclick:()=>openSvForm(v)},ic("edit"),"تعديل"):null,
       admin.on&&v._row?el("button",{class:"btn sm ghost",type:"button",onclick:e=>pickMove(e.currentTarget,"services",v)},"نقل إلى قسم آخر"):null))}
 function listShareBar(title,emoji,blocks){const n=blocks.length;
   const text=emoji+" *"+title+"*\n"+"العدد: "+n+" · من دليل دواوين الوفرة\n\n"+blocks.map(b=>b.filter(Boolean).join("\n")).join("\n\n")+SIGN;
-  const b=el("button",{type:"button",class:"btn sm"},"📤 مشاركة القائمة ("+n+") بالواتساب");b.addEventListener("click",()=>shareText(text));
+  const b=el("button",{type:"button",class:"btn sm share"},ic("whatsapp"),"مشاركة القائمة ("+n+") بالواتساب");b.addEventListener("click",()=>shareText(text));
   return el("div",{class:"listshare"},el("span",{class:"hijri",text:title}),b)}
 const clip=(v,n=90)=>{v=String(v||"").replace(/\s+/g," ").trim();return v.length>n?v.slice(0,n-1)+"…":v};
 function renderSv(){const out=$("#svOut");out.replaceChildren();$("#nSv").textContent=state.sv.length;
