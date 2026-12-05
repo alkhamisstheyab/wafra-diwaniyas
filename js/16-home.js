@@ -48,7 +48,9 @@ function renderHome(){if(!$("#view-home"))return;homeCounts();
     el("button",{type:"button",class:"btn orange wide",onclick:()=>{state.svFilter="all";renderSv();goSection("services")}},ic("tools"),"تصفح جميع الخدمات"))}
 
 /* ---------- bottom navigation ---------- */
-function markNav(t){const cur=t==="home"?"bn-home":t==="events"?"bn-events":"bn-more";
+function markNav(t){/* the active section stays visible in the strip */
+  const tb=$("#tab-"+t);if(tb){const w=tb.parentNode,r=tb.getBoundingClientRect(),R=w.getBoundingClientRect();if(r.left<R.left||r.right>R.right)w.scrollLeft+=r.left-R.left-(R.width-r.width)/2}
+const cur=t==="home"?"bn-home":t==="events"?"bn-events":"bn-more";
   document.querySelectorAll("#bnav button").forEach(b=>{if(b.id===cur)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")})}
 $("#bn-home").addEventListener("click",()=>{document.body.classList.remove("search-on");goSection("home")});
 $("#bn-events").addEventListener("click",()=>goSection("events"));
