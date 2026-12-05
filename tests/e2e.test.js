@@ -161,7 +161,7 @@ test('visitor: page loads from the gateway, old stored PIN is wiped, no CSP viol
   const G = makeServer();
   const { browser, page, log, ctx } = await newPage(G);
   await ctx.addInitScript(() => { try { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('wafra-admin-pin', 'old-secret'); sessionStorage.setItem('seeded', '1'); } } catch (e) {} });
-  await open(page);
+  await open(page, '#events'); // v1.1: the app starts on the home page; the section strip is on the inner pages
   assert.equal(await page.evaluate(() => localStorage.getItem('wafra-admin-pin')), null);
   const ev = await page.innerText('#view-events');
   assert.ok(ev.includes('محمد سالم'));
@@ -327,7 +327,7 @@ test('layout from 320 to 1920 pixels: no horizontal scrolling', async () => {
   const G = makeServer();
   for (const width of [320, 390, 768, 1280, 1920]) {
     const { browser, page } = await newPage(G, { viewport: { width, height: 900 } });
-    await open(page);
+    await open(page, '#events'); // v1.1: the app starts on the home page; the section strip is on the inner pages
     for (const tab of ['events', 'diwaniyas', 'services', 'realestate']) {
       await page.click('#tab-' + tab); await page.waitForTimeout(120);
       const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -567,7 +567,7 @@ test('stage 4: one search box finds results in every section and opens the right
 test('stage 4/6: readable text and buttons of at least 44 x 44 on a phone', async () => {
   const G = makeServer();
   const { browser, page } = await newPage(G);
-  await open(page);
+  await open(page, '#events'); // v1.1: the app starts on the home page; the section strip is on the inner pages
   for (const tab of ['events', 'diwaniyas', 'services', 'pharmacies']) {
     await page.click('#tab-' + tab); await page.waitForTimeout(150);
     const small = await page.evaluate(() => [...document.querySelectorAll('body *')].filter(e => e.offsetParent && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()))
@@ -632,7 +632,7 @@ test('stage 5: text on ended occasions keeps at least 4.5:1 contrast, in light a
 test('stage 5: headings go down one level at a time (no jump from h1 to h3) in every tab', async () => {
   const G = makeServer();
   const { browser, page } = await newPage(G);
-  await open(page);
+  await open(page, '#events'); // v1.1: the app starts on the home page; the section strip is on the inner pages
   for (const tab of ['events', 'diwaniyas', 'ads', 'services', 'pharmacies']) {
     if (!(await page.$('#tab-' + tab))) continue;
     await page.click('#tab-' + tab); await page.waitForTimeout(150);
@@ -826,7 +826,7 @@ test('wedding invitation: the host name typed when sharing starts the message, i
   });
   const imgs = [];
   page.on('request', r => { if (r.url().includes('/img?id=WEDDINGPHOTO1234567890ab&w=1200')) imgs.push(r.url()); }); // the share-size photo, not the card's
-  await open(page);
+  await open(page, '#events');
   const card = page.locator('#view-events article').filter({ hasText: 'محمد سالم' }).first();
   await card.locator('button:has-text("مشاركة واتساب")').click();
   await page.waitForTimeout(500);
@@ -906,4 +906,89 @@ test('diwan invitation: a photo from another site falls back to the Drive logo, 
   assert.equal(s.length, 1);
   assert.deepEqual(s[0].files, ['دعوة.jpg']);
   await browser.close();
+});
+
+test('v1.1 home page: section tiles with counts, diwans receiving today from real data, tiles open their sections', async () => {
+  const G = makeServer();
+  const { browser, page, log } = await newPage(G);
+  await open(page);
+  assert.equal(await page.isVisible('#view-home'), true, 'the app starts on the home page');
+  assert.equal(await page.isVisible('nav.tabs'), false, 'no section strip on the home page');
+  const tiles = await page.$$eval('#homeGrid .htile', b => b.map(x => x.dataset.go));
+  assert.deepEqual(tiles, ['diwaniyas', 'events', 'ads', 'services', 'restaurants', 'cafes', 'pharmacies', 'mosques', 'salons', 'realestate'], 'all ten sections, none removed');
+  assert.equal(await page.textContent('#homeGrid [data-go="diwaniyas"] .htile-n'), '2');
+  // 27 Nov 2026 is a Friday: neither test diwan receives today, and nothing is invented
+  assert.match(await page.innerText('#homeToday'), /لا يوجد ديوان مسجّل يستقبل اليوم/);
+  assert.match(await page.innerText('#homeEvents'), /محمد سالم/);
+  assert.ok(!(await page.innerText('#homeEvents')).includes('قديم'), 'ended occasions are not listed');
+  assert.match(await page.innerText('#homeSv'), /حداد/);
+  await page.click('#homeGrid [data-go="pharmacies"]'); await page.waitForTimeout(200);
+  assert.equal(await page.isVisible('#view-pharmacies'), true);
+  assert.equal(await page.isVisible('nav.tabs'), true, 'the section strip is back on inner pages');
+  assert.equal(await page.getAttribute('#bn-more', 'aria-current'), 'page');
+  await page.click('#bn-home'); await page.waitForTimeout(200);
+  assert.equal(await page.isVisible('#view-home'), true);
+  assert.equal(await page.getAttribute('#bn-home', 'aria-current'), 'page');
+  // a service category opens the services section filtered to it
+  await page.click('#homeSv .hcraft:has-text("حداد")'); await page.waitForTimeout(200);
+  assert.equal(await page.isVisible('#view-services'), true);
+  assert.equal(await page.getAttribute('#svCrafts button[aria-pressed="true"]', 'aria-pressed'), 'true');
+  assert.match(await page.textContent('#svCrafts button[aria-pressed="true"]'), /حداد/);
+  assert.deepEqual(log.errors, []); assert.deepEqual(log.csp, []);
+  await browser.close();
+});
+
+test('v1.1 bottom bar: add opens the existing visitor forms, more lists every section, events and search work, nothing is covered', async () => {
+  const G = makeServer();
+  const { browser, page, log } = await newPage(G);
+  await open(page);
+  await page.click('#bn-add'); await page.waitForTimeout(200);
+  assert.equal(await page.isVisible('#pickPanel'), true);
+  assert.equal(await page.locator('#pickList .pick').count(), 11, 'one entry per existing «أرسل…» form');
+  await page.click('#pickList .pick:has-text("ديوان")'); await page.waitForTimeout(200);
+  assert.equal(await page.isVisible('#diwForm'), true, 'the same diwan form as «أرسل ديوانك»');
+  await page.click('#diwForm [data-close]');
+  await page.click('#bn-more'); await page.waitForTimeout(200);
+  assert.equal(await page.locator('#pickList .htile').count(), 10);
+  assert.equal(await page.locator('#pickList a[href="/privacy.html"]').count(), 1);
+  await page.click('#pickList .htile[data-go="mosques"]'); await page.waitForTimeout(200);
+  assert.equal(await page.isVisible('#overlay'), false);
+  assert.equal(await page.isVisible('#view-mosques'), true);
+  await page.click('#bn-events'); await page.waitForTimeout(200);
+  assert.equal(await page.isVisible('#view-events'), true);
+  await page.click('#bn-search'); await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'gq', 'search puts the cursor in the search box');
+  // the last button of the page stays above the bar
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await page.waitForTimeout(200);
+  const gap = await page.evaluate(() => document.querySelector('#bnav').getBoundingClientRect().top - document.querySelector('#adminIn').getBoundingClientRect().bottom);
+  assert.ok(gap >= 0, 'the bottom bar covers the page by ' + (-gap) + 'px');
+  // every bar button is a comfortable target
+  const small = await page.$$eval('#bnav button', b => b.map(x => x.getBoundingClientRect()).filter(r => r.width < 44 || r.height < 44).length);
+  assert.equal(small, 0);
+  assert.deepEqual(log.errors, []); assert.deepEqual(log.csp, []);
+  await browser.close();
+});
+
+test('v1.1 colours: body text, labels and buttons keep at least 4.5:1 contrast in light and dark', async () => {
+  const G = makeServer();
+  for (const scheme of ['light', 'dark']) {
+    const { browser, page } = await newPage(G, { colorScheme: scheme });
+    await open(page);
+    const bad = await page.evaluate(() => {
+      const rgb = c => (c.match(/[\d.]+/g) || []).map(Number);
+      const lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
+      const bgOf = e => { for (let n = e; n; n = n.parentElement) { const c = getComputedStyle(n).backgroundColor; const a = rgb(c); if (a.length === 3 || (a.length === 4 && a[3] > .9)) return a.slice(0, 3); } return [255, 255, 255]; };
+      const out = [];
+      for (const e of document.querySelectorAll('#view-home *, #bnav *, .hero *')) {
+        if (!e.offsetParent && !e.closest('#bnav')) continue; if (![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+        if (getComputedStyle(e).backgroundImage !== 'none' || e.closest('header.top')) continue; // text on the header gradient is checked by eye
+        const fg = rgb(getComputedStyle(e).color).slice(0, 3), bg = bgOf(e); const L1 = lum(fg), L2 = lum(bg);
+        const ratio = (Math.max(L1, L2) + .05) / (Math.min(L1, L2) + .05);
+        if (ratio < 4.5) out.push(e.tagName + '.' + e.className + ' «' + e.textContent.trim().slice(0, 14) + '» ' + ratio.toFixed(2));
+      }
+      return out;
+    });
+    assert.deepEqual(bad, [], scheme);
+    await browser.close();
+  }
 });

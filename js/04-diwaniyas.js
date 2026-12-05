@@ -22,10 +22,10 @@ function diwCard(d){const today=kwNow().getDay();
   return el("article",{class:"dcard"+(offToday(d)?" closed":""),id:"dw-"+(d._id||dwKey(d)),"data-k":"dw-"+dwKey(d)},photoEl(d.photo,d.name),el("div",{class:"dhead"},logoEl(d),el("h3",{text:d.name})),
     d.owner||addr?el("div",{class:"hijri",text:[d.owner,addr].filter(Boolean).join(" — ")}):null,ap,days,
     d.hours?el("div",{text:"الاستقبال: "+d.hours}):null,d.notes?el("div",{class:"hijri",text:d.notes}):null,
-    el("div",{class:"actions"},d.phone?el("button",{class:"btn sm",onclick:e=>copy(d.phone,e.currentTarget)},el("span",{class:"mono",text:d.phone})," · نسخ"):null,
-      el("button",{class:"btn sm",type:"button",onclick:e=>pickDiwShare(e.currentTarget,d)},"دعوة واتساب"),
-      safeUrl(d.mapUrl)?el("a",{class:"btn sm",href:d.mapUrl,target:"_blank",rel:"noopener"},"الموقع"):null,
-      admin.on&&d._row?el("button",{class:"btn sm ghost",onclick:()=>openEdit("diwaniyas",d)},"تعديل"):null,
+    el("div",{class:"actions"},d.phone?el("button",{class:"btn sm",onclick:e=>copy(d.phone,e.currentTarget)},ic("phone"),el("span",{class:"mono",text:d.phone})," · نسخ"):null,
+      el("button",{class:"btn sm share",type:"button",onclick:e=>pickDiwShare(e.currentTarget,d)},ic("whatsapp"),"دعوة واتساب"),
+      safeUrl(d.mapUrl)?el("a",{class:"btn sm map",href:d.mapUrl,target:"_blank",rel:"noopener"},ic("pin"),"الموقع"):null,
+      admin.on&&d._row?el("button",{class:"btn sm ghost edit",onclick:()=>openEdit("diwaniyas",d)},ic("edit"),"تعديل"):null,
       el("button",{class:"btn sm ghost",onclick:()=>openApology(d)},d.paused||d.offDates.length?"تعديل الاعتذار":(admin.on?"تسجيل اعتذار":"اعتذار عن الاستقبال"))))}
 /* diwaniyas always listed first, in this order */
 /* matched after dropping the word «ديوان» or «ديوانية», so either spelling works */

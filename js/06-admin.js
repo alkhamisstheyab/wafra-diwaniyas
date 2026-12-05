@@ -76,7 +76,7 @@ $("#pinForm").addEventListener("submit",async e=>{e.preventDefault();const pin=$
     $("#pinErr").textContent=err.code==="pin"?"الرمز غير صحيح.":err.code==="wait"?"محاولات خاطئة كثيرة من هذا الاتصال. حاول بعد "+mins+" دقيقة.":err.code==="forbidden"?"رُفض الطلب لأسباب أمنية، حدّث الصفحة.":"تعذّر الاتصال، حاول مرة أخرى"+(err.ref?" (رقم الخطأ "+err.ref+")":"")+".";$("#pinErr").hidden=false}finally{btn.disabled=false}});
 /* every card offers a report / correction / removal request by WhatsApp (same channel as requests) */
 function reportBtn(section,title){const txt=["⚑ بلاغ أو طلب تعديل أو إزالة – دواوين الوفرة","القسم: "+section,"السجل: "+(title||""),"المطلوب: (رقم خاطئ / تعديل / إزالة) …"].join("\n");
-  return el("a",{class:"btn sm ghost report",href:"https://wa.me/"+CONFIG.ownerWhatsApp+"?text="+encodeURIComponent(txt),target:"_blank",rel:"noopener","aria-label":"إبلاغ أو طلب تعديل: "+(title||section)},"⚑ إبلاغ")}
+  return el("a",{class:"btn sm ghost report",href:"https://wa.me/"+CONFIG.ownerWhatsApp+"?text="+encodeURIComponent(txt),target:"_blank",rel:"noopener","aria-label":"إبلاغ أو طلب تعديل: "+(title||section)},ic("flag"),"إبلاغ")}
 function withReport(fn,sectionOf,titleOf){return function(...a){const c=fn.apply(this,a);try{const acts=c&&c.querySelector&&c.querySelector(".actions");if(acts&&!admin.on)acts.append(reportBtn(sectionOf(...a),titleOf(...a)))}catch(e){}return c}}
 const listOf=sheet=>sheet==="events"?state.events:sheet==="ads"?state.ads:sheet==="services"?state.sv:state["dir_"+sheet]||state.diw;
 const mapRow=(sheet,r)=>sheet==="events"?rowToEvent(r):sheet==="ads"?rowToAd(r):sheet==="services"?rowToSv(r):rowToDiw(r);
@@ -84,4 +84,4 @@ const mapRow=(sheet,r)=>sheet==="events"?rowToEvent(r):sheet==="ads"?rowToAd(r):
 const SHEET_META={ads:{title:"الإعلانات",headers:["العنوان","الجهة","من تاريخ","إلى تاريخ","المكان","الوقت","التفاصيل","رابط","الهاتف","رابط الموقع","صورة","فيديو"],keyCol:1},
   services:{title:"الخدمات",headers:["الاسم","المهنة","الهاتف","يخدم مناطق","ملاحظات","رابط الموقع","صورة"],keyCol:1}};
 const meta=sheet=>SHEET_META[sheet]||(DIRS[sheet]?dirMeta(sheet):{});
-const renderAll=()=>{renderEvents();renderDiw();renderAds();renderSv();Object.keys(DIRS).forEach(renderDir)};
+const renderAll=()=>{renderEvents();renderDiw();renderAds();renderSv();Object.keys(DIRS).forEach(renderDir);if(typeof renderHome==="function")renderHome()};

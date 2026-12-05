@@ -23,10 +23,10 @@ function eventCard(ev){const st=evStatus(ev);const d=parse(ev.startDate);const i
       el("button",{class:"btn sm",type:"button",onclick:()=>go("announce")},"إعلان"),
       st!=="past"?el("button",{class:"btn sm",type:"button",onclick:()=>go("remind")},"🔔 تذكير"):null,
       el("button",{class:"btn sm ghost",type:"button",onclick:()=>p.remove()},"إلغاء"));box.after(p)};
-  const actions=el("div",{class:"actions"},el("button",{class:"btn sm",type:"button",onclick:e=>pick(e.currentTarget,"copy")},"نسخ"),
-    el("button",{class:"btn sm",type:"button",onclick:e=>pick(e.currentTarget,"share")},"مشاركة واتساب"),
-    safeUrl(ev.mapUrl)?el("a",{class:"btn sm",href:ev.mapUrl,target:"_blank",rel:"noopener"},"الموقع"):null,
-    admin.on&&ev._row?el("button",{class:"btn sm ghost",onclick:()=>openEventForm(ev)},"تعديل"):null);
+  const actions=el("div",{class:"actions"},el("button",{class:"btn sm",type:"button",onclick:e=>pick(e.currentTarget,"copy")},ic("copy"),"نسخ"),
+    el("button",{class:"btn sm share",type:"button",onclick:e=>pick(e.currentTarget,"share")},ic("whatsapp"),"مشاركة واتساب"),
+    safeUrl(ev.mapUrl)?el("a",{class:"btn sm map",href:ev.mapUrl,target:"_blank",rel:"noopener"},ic("pin"),"الموقع"):null,
+    admin.on&&ev._row?el("button",{class:"btn sm ghost edit",onclick:()=>openEventForm(ev)},ic("edit"),"تعديل"):null);
   return el("article",{class:"card "+(isC?"k-condolence":isD?"k-dinner":"k-wedding")+(st==="past"?" past":""),id:"ev-"+(ev._id||evKey(ev.startDate,ev.person)),"data-k":"ev-"+evKey(ev.startDate,ev.person)},
     photoEl(ev.photo,ev.person),
     el("div",{class:"datebox"},el("b",{text:String(d.getDate())}),el("span",{text:fmtMonth.format(d)})),

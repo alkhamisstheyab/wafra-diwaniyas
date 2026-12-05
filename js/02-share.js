@@ -36,7 +36,7 @@ async function shareText(text,photo,fname){const id=driveId(photo);
   location.href="https://wa.me/?text="+encodeURIComponent(text)}
 function shareAgain(file,text){const old=document.querySelector(".share-again");if(old)old.remove();
   const box=el("div",{class:"confirm share-again"},"الدعوة جاهزة مع الصورة:",
-    el("button",{class:"btn sm",type:"button",onclick:async()=>{box.remove();try{await navigator.share({files:[file],text})}catch(e){if(!e||e.name!=="AbortError")location.href="https://wa.me/?text="+encodeURIComponent(text)}}},"📤 إرسال"),
+    el("button",{class:"btn sm",type:"button",onclick:async()=>{box.remove();try{await navigator.share({files:[file],text})}catch(e){if(!e||e.name!=="AbortError")location.href="https://wa.me/?text="+encodeURIComponent(text)}}},ic("share"),"إرسال"),
     el("button",{class:"btn sm ghost",type:"button",onclick:()=>box.remove()},"إلغاء"));
   document.body.append(box)}
 /* short invitations in the owner's own style */
