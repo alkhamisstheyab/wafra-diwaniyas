@@ -32,11 +32,11 @@ const DIRS={
   fields:[{k:"type",l:"نوع العقار",t:"select",req:1,opts:["بيت كامل","دور","شقة","ملحق","محل","أخرى"]},{k:"block",l:"القطعة",t:"number"},{k:"rent",l:"الإيجار الشهري (د.ك)",t:"number"},
    {k:"rooms",l:"عدد الغرف",t:"number"},{k:"baths",l:"عدد الحمامات",t:"number"},{k:"details",l:"التفاصيل",t:"area",ph:"مثال: مدخل خاص، مكيف مركزي، قريب من المسجد"},
    {k:"phone",l:"هاتف المعلن",t:"tel",req:1},{k:"owner",l:"اسم المعلن",ph:"المالك أو المكتب"},{k:"map",l:"رابط الموقع",t:"url"},{k:"photo",l:"صورة العقار",t:"photo"},
-   {k:"posted",l:"تاريخ الإضافة",t:"auto"},{k:"status",l:"الحالة",t:"status",opts:["متاح","تم التأجير"]}],
+   {k:"posted",l:"تاريخ الإضافة",t:"auto"},{k:"status",l:"الحالة",t:"status",opts:["متاح","تم التأجير"]},{k:"video",l:"فيديو",t:"video",maxSec:60}],
   heading:x=>(x.type||"عقار")+" للإيجار"+(x.block?" – قطعة "+x.block:""),show:[["rooms","الغرف"],["baths","الحمامات"],["owner","المعلن"]],newest:true},
  offices:{title:"المكاتب العقارية",one:"مكتب",add:"أضف مكتبك",req:"طلب إضافة مكتب عقاري",prefix:"ro",emoji:"🏢",
   fields:[{k:"name",l:"اسم المكتب",req:1},{k:"contact",l:"المسؤول"},{k:"phone",l:"الهاتف",t:"tel",req:1},{k:"services",l:"الخدمات",t:"multi",opts:["تأجير","بيع وشراء","إدارة أملاك","تقييم عقاري"]},
-   {k:"address",l:"العنوان"},{k:"map",l:"رابط الموقع",t:"url"},{k:"link",l:"حساب إنستغرام أو رابط",t:"url"},{k:"notes",l:"ملاحظات",t:"area"},{k:"photo",l:"صورة أو شعار",t:"photo"}],
+   {k:"address",l:"العنوان"},{k:"map",l:"رابط الموقع",t:"url"},{k:"link",l:"حساب إنستغرام أو رابط",t:"url"},{k:"notes",l:"ملاحظات",t:"area"},{k:"photo",l:"صورة أو شعار",t:"photo"},{k:"video",l:"فيديو",t:"video",maxSec:60}],
   heading:x=>x.name,show:[["contact","المسؤول"],["services","الخدمات"],["address","العنوان"]],logo:true}};
 Object.entries(DIRS).forEach(([key,D])=>{D.key=key;state["dir_"+key]=[];state["dirF_"+key]="all"});
 const dirMeta=key=>({title:DIRS[key].title,headers:DIRS[key].fields.map(f=>f.l),keyCol:1});
@@ -47,7 +47,7 @@ const dirVisible=(key,x)=>!(key==="rentals"&&/أجير|مؤجر/.test(x.status||
 function dirText(key,x){const D=DIRS[key],L=[D.emoji+" "+D.heading(x)];
   if(key==="rentals"){if(x.rent)L.push("الإيجار: "+x.rent+" د.ك شهرياً");const rb=[x.rooms?x.rooms+" غرف":"",x.baths?x.baths+" حمامات":""].filter(Boolean).join(" · ");if(rb)L.push(rb);if(x.details)L.push(x.details)}
   D.show.forEach(([k,l])=>{if(x[k]&&!(key==="rentals"&&(k==="rooms"||k==="baths")))L.push(l+": "+x[k])});if(x.notes)L.push(x.notes);
-  if(x.phone)L.push("📞 "+x.phone);if(safeUrl(x.link))L.push(x.link);if(safeUrl(x.map))L.push("الموقع: "+x.map);
+  if(x.phone)L.push("📞 "+x.phone);if(safeUrl(x.link))L.push(x.link);if(safeUrl(x.video))L.push("🎬 الفيديو: "+x.video);if(safeUrl(x.map))L.push("الموقع: "+x.map);
   L.push("","📲 دليل الوفرة:",SITE+"/#"+D.prefix+"-"+dirKey(key,x));return L.join("\n")}
 function dirCard(key,x){const D=DIRS[key];const facts=el("dl",{class:"facts"});
   D.show.forEach(([k,l])=>{if(x[k])facts.append(el("dt",{text:l}),el("dd",{text:x[k]}))});
@@ -55,7 +55,7 @@ function dirCard(key,x){const D=DIRS[key];const facts=el("dl",{class:"facts"});
   const head=el("div",{class:"dhead"},D.logo&&x.photo?logoEl({logo:x.photo,name:D.heading(x)}):null,el("div",{class:"js-3922d3"},el("h3",{text:D.heading(x)}),
     el("div",{class:"row js-96ad60"},D.filterK&&x[D.filterK]&&key!=="rentals"?el("span",{class:"chip now",text:x[D.filterK]}):null,D.badge&&D.badge(x)?el("span",{class:"chip now",text:D.badge(x)}):null,rented?el("span",{class:"chip soft",text:"تم التأجير"}):null,
       key==="rentals"&&x.posted?el("span",{class:"chip soft",text:ageText(x.posted)}):null)));
-  return el("article",{class:"dcard",id:D.prefix+"-"+dirKey(key,x)},!D.logo?photoEl(x.photo,D.heading(x)):null,head,
+  return el("article",{class:"dcard",id:D.prefix+"-"+dirKey(key,x)},!D.logo?photoEl(x.photo,D.heading(x)):null,head,x.video?videoEl(x.video):null,
     key==="rentals"&&x.rent?el("div",{class:"price",text:x.rent+" د.ك شهرياً"}):null,
     key==="rentals"&&x.details?el("div",{class:"ad-details",text:x.details}):null,facts,x.notes?el("div",{class:"ad-details",text:x.notes}):null,
     x.phone?el("div",{class:"mono js-4df9fc",text:x.phone}):null,
@@ -152,6 +152,11 @@ function openDirForm(key,rec,prefill,from){const D=DIRS[key];dirCur=key;dirEditi
   D.fields.forEach((f,i)=>{const id="gf-"+f.k,val=src[f.k]||"";
     if(f.t==="auto")return;if(f.t==="status"&&!rec)return;
     if(f.t==="photo"){if(!admin.on)return;box.append(el("div",{class:"field"},el("label",{for:"gfile"},f.l+" (اختياري)"),el("input",{id:"gfile",type:"file",accept:"image/*"}),Object.assign(el("input",{id,type:"url",dir:"ltr",placeholder:"أو الصق رابط صورة https://..."}),{value:val})));return}
+    if(f.t==="video"){/* admin: upload from the phone or paste a link; visitor: a link, or send the video by WhatsApp after the request */
+      box.append(el("div",{class:"field"},el("label",{for:admin.on?"gvfile":id},f.l+" (اختياري، حتى "+f.maxSec+" ثانية)"),
+        admin.on?el("input",{id:"gvfile",type:"file",accept:"video/mp4,video/quicktime"}):null,
+        Object.assign(el("input",{id,type:"url",dir:"ltr",placeholder:admin.on?"أو الصق رابط فيديو https://...":"رابط فيديو (يوتيوب، إنستغرام، تيك توك) https://..."}),{value:val}),
+        !admin.on?el("small",{class:"hint",text:"أو أرسل الفيديو في واتساب بعد إرسال الطلب."}):null));return}
     if(f.t==="multi"){const sel=splitCrafts(val);box.append(el("div",{class:"field"},el("span",{class:"lbl"},f.l),el("div",{class:"daypick",id},...f.opts.map((o,j)=>el("label",{},Object.assign(el("input",{type:"checkbox",id:id+"-"+j,value:o}),{checked:sel.includes(o)}),o)))));return}
     let inp;
     if(f.t==="select"||f.t==="status"){inp=el("select",{id},el("option",{value:"",text:"— اختر —"}),...f.opts.map(o=>el("option",{value:o,text:o})));if(val&&!f.opts.includes(val))inp.append(el("option",{value:val,text:val}));inp.value=val||(f.t==="status"?f.opts[0]:"")}
@@ -168,15 +173,15 @@ function dirRowFromForm(key){const D=DIRS[key];return D.fields.map(f=>{const g=i
   if(f.t==="number")return toLatin(g("gf-"+f.k));return g("gf-"+f.k)})}
 $("#gForm").addEventListener("submit",async e=>{e.preventDefault();const key=dirCur,D=DIRS[key];backTo="g";const row=dirRowFromForm(key);
   const pi=D.fields.findIndex(f=>f.k==="phone");if(pi>=0&&row[pi]&&!dupGate(key,row[pi],dirEditing||(moveFrom&&moveFrom.rec),$("#g-dup")))return; /* the card being moved is not a duplicate */
-  const phIdx=D.fields.findIndex(f=>f.t==="photo");
-  if(admin.on){const b=$("#g-save");b.disabled=true;try{row[phIdx]=await photoFrom($("#gfile"),row[phIdx]);
+  const phIdx=D.fields.findIndex(f=>f.t==="photo"),vIdx=D.fields.findIndex(f=>f.t==="video");
+  if(admin.on){const b=$("#g-save");b.disabled=true;try{row[phIdx]=await photoFrom($("#gfile"),row[phIdx]);if(vIdx>=0)row[vIdx]=await videoFrom($("#gvfile"),row[vIdx],D.fields[vIdx].maxSec);
       if(dirEditing){const rec=dirEditing;await api({action:"update",sheet:key,id:rec._id,rowNum:rec._row,expect:rec.raw[0],row,...dirMeta(key)});const rr=row.slice();rr._row=rec._row;rr._id=rec._id;const L=state["dir_"+key];L[L.indexOf(rec)]=rowToDir(key,rr);dirEditing=null;closeSheet();renderDir(key);toast("تم حفظ التعديل")}
       else{const res=await api({action:"append",sheet:key,row,...dirMeta(key)});const rr=row.slice();rr._row=res.row;rr._id=res.id||"";state["dir_"+key].push(rowToDir(key,rr));closeSheet();
         if(moveFrom){const m=moveFrom;moveFrom=null;try{await api({action:"delete",sheet:m.sheet,id:m.rec._id,rowNum:m.rec._row,expect:m.rec.raw[0],...meta(m.sheet)});const L=listOf(m.sheet);L.splice(L.indexOf(m.rec),1);L.forEach(x=>{if(x._row>m.rec._row)x._row--});renderAll();toast("تم النقل إلى "+D.title)}
           catch(err){renderAll();setNote("حُفظ في قسم "+D.title+"، لكن تعذّر حذفه من مكانه السابق. احذفه من هناك بزر «تعديل» ثم «حذف».")}}
         else{renderDir(key);toast("تم الحفظ")}}}
     catch(err){if(!changedErr(err))adminFail(err)}finally{b.disabled=false}return}
-  showSend(["طلب "+D.req.replace(/^طلب\s*/,"")+" – دواوين الوفرة",""].concat(D.fields.filter(f=>f.t!=="photo"&&f.t!=="auto"&&f.t!=="status").map(f=>f.l+": "+(row[D.fields.indexOf(f)]||""))).concat(["","يمكنك إرسال الصور بعد هذه الرسالة."]))});
+  showSend(["طلب "+D.req.replace(/^طلب\s*/,"")+" – دواوين الوفرة",""].concat(D.fields.filter(f=>f.t!=="photo"&&f.t!=="auto"&&f.t!=="status").map(f=>f.l+": "+(row[D.fields.indexOf(f)]||""))).concat(["",D.fields.some(f=>f.t==="video")?"يمكنك إرسال الصور وفيديو قصير (حتى 60 ثانية) بعد هذه الرسالة.":"يمكنك إرسال الصور بعد هذه الرسالة."]))});
 $("#g-del").addEventListener("click",()=>{$("#g-delConfirm").hidden=false});
 $("#g-delNo").addEventListener("click",()=>{$("#g-delConfirm").hidden=true});
 $("#g-delYes").addEventListener("click",async()=>{const rec=dirEditing,key=dirCur;if(!rec)return;const b=$("#g-delYes");b.disabled=true;

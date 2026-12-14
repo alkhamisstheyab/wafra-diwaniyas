@@ -6,7 +6,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=1 --test-timeout=300000 tests/server.test.js tests/gateway.test.js tests/stage2.test.js tests/stage3.test.js tests/stage4.test.js tests/stage6.test.js tests/e2e.test.js",
+    "test": "node --test --test-concurrency=1 --test-timeout=300000 tests/server.test.js tests/gateway.test.js tests/stage2.test.js tests/stage3.test.js tests/stage4.test.js tests/stage6.test.js tests/video.test.js tests/e2e.test.js",
     "test:server": "node --test tests/server.test.js",
     "test:gateway": "node --test tests/gateway.test.js",
     "test:e2e": "node --test --test-concurrency=1 --test-timeout=300000 tests/e2e.test.js",

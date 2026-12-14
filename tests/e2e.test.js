@@ -992,3 +992,55 @@ test('v1.1 colours: body text, labels and buttons keep at least 4.5:1 contrast i
     await browser.close();
   }
 });
+
+test('real-estate video: visitors give a link or send it by WhatsApp; the admin uploads a phone video in pieces and the card plays it', async () => {
+  // Drive's resumable upload, as the server sees it
+  const puts = [];
+  const fetch = (url, o) => {
+    if (/uploadType=resumable$/.test(url)) return { getResponseCode: () => 200, getHeaders: () => ({ Location: 'https://upload.test/s1' }), getContentText: () => '' };
+    if (url === 'https://upload.test/s1') {
+      const m = o.headers['Content-Range'].match(/^bytes (\d+)-(\d+)\/(\d+)$/); puts.push([+m[1], +m[2]]);
+      return +m[2] + 1 < +m[3] ? { getResponseCode: () => 308, getHeaders: () => ({}), getContentText: () => '' }
+        : { getResponseCode: () => 201, getHeaders: () => ({}), getContentText: () => JSON.stringify({ id: 'RENTALVIDEO1234567890abcd' }) };
+    }
+    throw new Error('unexpected fetch ' + url);
+  };
+  const G = makeServer({ fetch });
+  // a visitor: link field, no file picker, and the WhatsApp text mentions the video
+  let { browser, page, log } = await newPage(G);
+  await open(page, '#realestate');
+  await page.click('#add-rentals'); await page.waitForTimeout(150);
+  assert.equal(await page.locator('#gvfile').count(), 0, 'visitors do not upload files');
+  assert.equal(await page.locator('#gf-video').count(), 1);
+  assert.match(await page.innerText('#gFields'), /حتى 60 ثانية/);
+  await page.selectOption('#gf-type', 'شقة');
+  await page.fill('#gf-phone', '99112233');
+  await page.fill('#gf-video', 'https://youtu.be/abcdefghijk');
+  await page.click('#g-save'); await page.waitForTimeout(200);
+  const msg = await page.innerText('#sendPanel');
+  assert.match(msg, /فيديو: https:\/\/youtu\.be\/abcdefghijk/);
+  assert.match(msg, /وفيديو قصير \(حتى 60 ثانية\)/);
+  await browser.close();
+  // the admin: an iPhone MOV goes up through the pieces route (one piece at this size) and is saved with the record
+  ({ browser, page, log } = await newPage(G));
+  await open(page, '#realestate');
+  await loginUI(page, PIN);
+  await page.click('#add-rentals'); await page.waitForTimeout(150);
+  await page.selectOption('#gf-type', 'شقة');
+  await page.fill('#gf-block', '3');
+  await page.fill('#gf-phone', '99112233');
+  const mov = Buffer.alloc(600 * 1024, 7); mov.write('ftypqt  ', 4, 'latin1');
+  await page.setInputFiles('#gvfile', { name: 'IMG_0001.MOV', mimeType: 'video/quicktime', buffer: mov });
+  await page.click('#g-save');
+  await page.waitForFunction(() => !document.querySelector('#overlay') || document.querySelector('#overlay').hidden, null, { timeout: 30000 });
+  const sh = G.sheets['عقارات للإيجار'];
+  assert.equal(sh.d[0][12], 'فيديو');
+  assert.equal(sh.d[1][12], 'https://drive.google.com/file/d/RENTALVIDEO1234567890abcd/view');
+  assert.ok(puts.length >= 1 && puts[puts.length - 1][1] === mov.length - 1, JSON.stringify(puts));
+  // the card plays it inside the app (Drive player), and sharing the card includes the link
+  await page.waitForTimeout(300);
+  const frame = await page.getAttribute('#re-rentals .dcard .vid iframe', 'src');
+  assert.equal(frame, 'https://drive.google.com/file/d/RENTALVIDEO1234567890abcd/preview');
+  assert.deepEqual(log.errors, []); assert.deepEqual(log.csp, []);
+  await browser.close();
+});

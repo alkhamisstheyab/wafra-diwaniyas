@@ -18,7 +18,7 @@
 
 <link rel="preload" href="/fonts/plex-arabic-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/reem-kufi-700.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/app.css?v=63de3a414a">
+<link rel="stylesheet" href="/app.css?v=41a1b9f521">
 </head>
 <body class="is-home">
 <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><defs>
@@ -385,7 +385,7 @@
       <div class="field"><label for="a-map">رابط الموقع (خرائط)</label><input id="a-map" type="url" dir="ltr" placeholder="https://maps..."></div>
       <div class="field admin-only" hidden><label for="a-file">صورة الإعلان (اختياري)</label><input id="a-file" type="file" accept="image/*"><input id="a-photo" type="url" dir="ltr" placeholder="أو الصق رابط صورة https://..."></div>
       <div class="field"><label for="a-video">رابط فيديو (اختياري)</label><input id="a-video" type="url" dir="ltr" placeholder="يوتيوب أو إنستغرام أو تيك توك https://..."></div>
-      <div class="field admin-only" hidden><label for="a-vfile">أو ارفع فيديو قصيراً من الجوال (حتى 25 ميغابايت تقريباً، أي دقيقة تقريباً)</label><input id="a-vfile" type="file" accept="video/mp4"></div>
+      <div class="field admin-only" hidden><label for="a-vfile">أو ارفع فيديو قصيراً من الجوال (MP4 أو MOV، حتى 150 ميغابايت)</label><input id="a-vfile" type="file" accept="video/mp4,video/quicktime"></div>
       <p class="hijri s-7f4e98" id="a-dup" hidden></p>
       <div class="formactions">
         <button class="btn primary" type="submit" id="a-save">متابعة للإرسال</button>
@@ -451,7 +451,7 @@
       <p class="s-297880" id="reviewNote"></p>
       <div class="review" id="reviewFields"></div>
       <div class="field s-d2c171"><label for="rv-file">صورة من الجوال (اختياري)</label><input id="rv-file" type="file" accept="image/*"></div>
-      <div class="field" id="rv-vRow" hidden><label for="rv-vfile">فيديو من الجوال (اختياري)</label><input id="rv-vfile" type="file" accept="video/mp4"></div>
+      <div class="field" id="rv-vRow" hidden><label for="rv-vfile">فيديو من الجوال (اختياري)</label><input id="rv-vfile" type="file" accept="video/mp4,video/quicktime"></div>
       <div class="field" id="rv-logoRow" hidden><label for="rv-logo">شعار الديوان من الجوال (اختياري)</label><input id="rv-logo" type="file" accept="image/*"></div>
       <div class="formactions s-d6f2af"><button class="btn primary" type="button" id="reviewSave">حفظ مباشرة</button><button class="btn" type="button" data-close>إلغاء</button><span class="grow"></span><button class="btn ghost danger" type="button" id="reviewDel" hidden>حذف</button></div>
       <div class="confirm s-d2c171" id="delConfirm" hidden>حذف من الجدول؟ يمكن استرجاعه لاحقاً من «المحذوفات». <button class="btn sm danger" type="button" id="delYes">نعم، احذف</button><button class="btn sm" type="button" id="delNo">تراجع</button></div>
@@ -520,9 +520,9 @@
 <script src="/js/03-events.js?v=096867c279"></script>
 <script src="/js/04-diwaniyas.js?v=9eafca4485"></script>
 <script src="/js/05-forms.js?v=82f4d36e82"></script>
-<script src="/js/06-admin.js?v=43121696b4"></script>
-<script src="/js/07-directories.js?v=533a2762c5"></script>
-<script src="/js/08-ads.js?v=4a6176bd2b"></script>
+<script src="/js/06-admin.js?v=7b1e71c18c"></script>
+<script src="/js/07-directories.js?v=11d1e429d1"></script>
+<script src="/js/08-ads.js?v=50aeede48e"></script>
 <script src="/js/09-services.js?v=c118709cb5"></script>
 <script src="/js/10-read-image.js?v=f3833e403e"></script>
 <script src="/js/11-greetings.js?v=edc555c0a6"></script>

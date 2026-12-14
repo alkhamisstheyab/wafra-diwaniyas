@@ -22,12 +22,25 @@ function videoEl(u){u=String(u||"").trim();if(!safeUrl(u))return null;let m;
   if(/drive\.google\.com/.test(u)&&(m=u.match(/(?:\/file\/d\/|[?&]id=)([\w-]{20,})/)))return frame("https://drive.google.com/file/d/"+m[1]+"/preview",false);
   if(/\.(mp4|webm|mov)(\?|$)/i.test(u))return el("div",{class:"vid"},el("video",{src:u,controls:"",preload:"metadata",playsinline:""}));
   return el("a",{class:"btn sm primary js-c9adc4",href:u,target:"_blank",rel:"noopener"},"▶️ شاهد الفيديو")}
-async function videoFrom(fileInput,urlValue){const f=fileInput&&fileInput.files&&fileInput.files[0];if(!f)return urlValue||"";
-  if(f.type&&f.type!=="video/mp4"){throw new Error("vidtype")}
-  if(f.size>25*1024*1024){const e=new Error("big");throw e}
-  toast("جارٍ رفع الفيديو… قد يستغرق دقيقة، لا تغلق الصفحة");
-  const data=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.onerror=()=>rej(new Error("vid"));r.readAsDataURL(f)});
-  const r=await api({action:"upload",data,type:"video/mp4"});return r.url}
+/* video upload: MP4 or MOV (iPhone), up to 150 MB, sent in 4 MB pieces that the server adds to one Drive file.
+   maxSec: the longest video allowed (60 for real estate), checked on the phone before anything is sent. */
+const VIDEO_MAX_MB=150;
+const vidType=f=>f.type==="video/mp4"||f.type==="video/quicktime"?f.type:!f.type&&/\.mov$/i.test(f.name)?"video/quicktime":!f.type&&/\.mp4$/i.test(f.name)?"video/mp4":"";
+function videoSeconds(f){return new Promise(res=>{const v=document.createElement("video"),u=URL.createObjectURL(f);let done=false;
+  const end=d=>{if(done)return;done=true;URL.revokeObjectURL(u);res(d)};v.preload="metadata";v.muted=true;
+  v.onloadedmetadata=()=>end(v.duration);v.onerror=()=>end(NaN);setTimeout(()=>end(NaN),10000);v.src=u})}
+const b64Of=blob=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]||"");r.onerror=()=>rej(new Error("vid"));r.readAsDataURL(blob)});
+async function videoFrom(fileInput,urlValue,maxSec){const f=fileInput&&fileInput.files&&fileInput.files[0];if(!f)return urlValue||"";
+  const type=vidType(f);if(!type)throw new Error("vidtype");
+  if(f.size>VIDEO_MAX_MB*1024*1024)throw new Error("big");
+  if(maxSec){const d=await videoSeconds(f);if(d>maxSec+1)throw Object.assign(new Error("vidlong"),{sec:Math.round(d),max:maxSec})}
+  toast("جارٍ تجهيز رفع الفيديو… لا تغلق الصفحة");
+  const st=await api({action:"vstart",type,size:f.size});let off=0;
+  for(let tries=0;;){toast("جارٍ رفع الفيديو "+Math.floor(off*100/f.size)+"٪ … لا تغلق الصفحة");
+    let r;try{r=await api({action:"vchunk",up:st.up,offset:off,data:await b64Of(f.slice(off,Math.min(off+st.chunk,f.size)))})}
+    catch(e){if(e&&e.code==="offset"&&typeof e.got==="number"){off=e.got;continue}
+      if(++tries<=3&&!(e&&e.code)){await new Promise(z=>setTimeout(z,2000*tries));continue} throw e}
+    if(r.done){toast("اكتمل رفع الفيديو");return r.url}off=r.got;tries=0}}
 function adText(a){const L=["📢 "+a.title];if(a.org)L.push("الجهة: "+a.org);if(!a.perm)L.push("📅 "+adWhen(a).replace(/ · .*/,""));
   if(a.time)L.push("🕒 "+a.time);if(a.place)L.push("📍 "+a.place);if(a.details)L.push("",a.details,"");
   if(a.phone)L.push("للتواصل: "+a.phone);if(safeUrl(a.link))L.push(a.link);if(safeUrl(a.video))L.push("🎬 الفيديو: "+a.video);if(safeUrl(a.mapUrl))L.push("الموقع: "+a.mapUrl);

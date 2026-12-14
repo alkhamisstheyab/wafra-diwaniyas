@@ -44,6 +44,7 @@ function makeSheet(name, rows) {
       };
       return R;
     },
+    insertColumnBefore(c) { d.forEach(r => { while (r.length < c - 1) r.push(''); r.splice(c - 1, 0, ''); }); },
     deleteRow(r) { d.splice(r - 1, 1); },
     deleteRows(r, n) { d.splice(r - 1, n); },
     getMaxRows: () => Math.max(1000, d.length),
@@ -190,7 +191,7 @@ function loadGas(opts = {}) {
   const api = {};
   ['doPost', 'doGet', 'validateRow', 'publicData', 'checkSession', 'migrateIds', 'migrateIdsDryRun', 'verifyIds', 'ensureIds', 'mediaBackup',
     'weeklyEmailBackup', 'setupBackups', 'restoreFromBackup', 'dailyBackup', 'legacyKey', 'adminData', 'extractImage', 'cleanExtract', 'extractSchema',
-    'migrateMeta', 'migrateMetaDryRun', 'syncMediaSharing', 'securityReport'].forEach(n => { if (typeof ctx[n] === 'function') api[n] = ctx[n]; });
+    'migrateMeta', 'migrateMetaDryRun', 'migrateVideo', 'migrateVideoDryRun', 'syncMediaSharing', 'securityReport'].forEach(n => { if (typeof ctx[n] === 'function') api[n] = ctx[n]; });
   // reuse another simulator's sheets (same objects), e.g. to run older code on data migrated by the new code
 
   const post = body => JSON.parse(api.doPost({ postData: { contents: JSON.stringify(body) } }).t);

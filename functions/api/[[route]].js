@@ -7,7 +7,7 @@
 import { gas, getPublic, publicChanged, ConfigError } from "../_lib/gas.js";
 import { json, readCookie, sessionCookie, clearCookie, sameOriginWrite, clientIp, readJson, SESSION_COOKIE } from "../_lib/http.js";
 
-const ADMIN_ACTIONS = new Set(["check", "data", "append", "update", "delete", "restore", "apology", "upload", "extract", "stats", "trash", "log", "sessions", "logoutAll", "changePin"]);
+const ADMIN_ACTIONS = new Set(["check", "data", "append", "update", "delete", "restore", "apology", "upload", "vstart", "vchunk", "extract", "stats", "trash", "log", "sessions", "logoutAll", "changePin"]);
 const MAX_BODY = 36 * 1024 * 1024; // a 25 MB video becomes ~34 MB in base64
 
 export async function onRequest(context) {
@@ -92,7 +92,7 @@ async function adminRoute(request, env, waitUntil) {
   const { body, bad, tooLarge } = await readJson(request, MAX_BODY);
   if (tooLarge) return json({ ok: false, error: "filesize" }, 413);
   if (bad || !body || !ADMIN_ACTIONS.has(body.action)) return json({ ok: false, error: "bad" }, 400);
-  const timeout = body.action === "extract" || body.action === "upload" ? 120000 : 30000;
+  const timeout = body.action === "extract" || body.action === "upload" || body.action === "vchunk" ? 120000 : 30000;
   const r = await gas(env, { op: "admin", token, ip: clientIp(request), req: body }, timeout);
   if (r.error === "auth") return json(r, 401, { "set-cookie": clearCookie() });
   if (r.ok && WRITES.has(body.action) && !r.replayed) { const p = publicChanged(env).catch(() => {}); if (waitUntil) waitUntil(p); }

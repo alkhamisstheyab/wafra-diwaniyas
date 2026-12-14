@@ -43,8 +43,8 @@ const SECTIONS = {
   pharmacies: { sheet: "الصيدليات", keyCol: 1, fields: [{"h": "اسم الصيدلية", "t": "text", "req": 1}, {"h": "الهاتف", "t": "phone"}, {"h": "ساعات العمل", "t": "text"}, {"h": "التوصيل", "t": "text"}, {"h": "العنوان", "t": "text"}, {"h": "رابط الموقع", "t": "url"}, {"h": "حساب إنستغرام أو رابط", "t": "url"}, {"h": "ملاحظات", "t": "long"}, {"h": "صورة أو شعار", "t": "url"}] },
   mosques: { sheet: "المساجد", keyCol: 1, fields: [{"h": "اسم المسجد", "t": "text", "req": 1}, {"h": "النوع", "t": "enum", "opts": ["جامع (تقام فيه الجمعة)", "مسجد"]}, {"h": "القطعة", "t": "number"}, {"h": "الإمام", "t": "text"}, {"h": "المرافق والأنشطة", "t": "list"}, {"h": "العنوان", "t": "text"}, {"h": "رابط الموقع", "t": "url"}, {"h": "هاتف (اختياري)", "t": "phone"}, {"h": "ملاحظات", "t": "long"}, {"h": "صورة المسجد", "t": "url"}] },
   salons: { sheet: "الصالونات", keyCol: 1, fields: [{"h": "اسم الصالون", "t": "text", "req": 1}, {"h": "النوع", "t": "enum", "opts": ["صالون رجالي", "صالون نسائي", "صالون أطفال"]}, {"h": "الهاتف", "t": "phone"}, {"h": "أوقات العمل", "t": "text"}, {"h": "الخدمات", "t": "list"}, {"h": "العنوان", "t": "text"}, {"h": "رابط الموقع", "t": "url"}, {"h": "حساب إنستغرام أو رابط", "t": "url"}, {"h": "ملاحظات", "t": "long"}, {"h": "صورة أو شعار", "t": "url"}] },
-  rentals: { sheet: "عقارات للإيجار", keyCol: 1, fields: [{"h": "نوع العقار", "t": "enum", "req": 1, "opts": ["بيت كامل", "دور", "شقة", "ملحق", "محل", "أخرى"]}, {"h": "القطعة", "t": "number"}, {"h": "الإيجار الشهري (د.ك)", "t": "number"}, {"h": "عدد الغرف", "t": "number"}, {"h": "عدد الحمامات", "t": "number"}, {"h": "التفاصيل", "t": "long"}, {"h": "هاتف المعلن", "t": "phone", "req": 1}, {"h": "اسم المعلن", "t": "text"}, {"h": "رابط الموقع", "t": "url"}, {"h": "صورة العقار", "t": "url"}, {"h": "تاريخ الإضافة", "t": "date"}, {"h": "الحالة", "t": "enum", "opts": ["متاح", "تم التأجير"]}] },
-  offices: { sheet: "المكاتب العقارية", keyCol: 1, fields: [{"h": "اسم المكتب", "t": "text", "req": 1}, {"h": "المسؤول", "t": "text"}, {"h": "الهاتف", "t": "phone", "req": 1}, {"h": "الخدمات", "t": "list"}, {"h": "العنوان", "t": "text"}, {"h": "رابط الموقع", "t": "url"}, {"h": "حساب إنستغرام أو رابط", "t": "url"}, {"h": "ملاحظات", "t": "long"}, {"h": "صورة أو شعار", "t": "url"}] },
+  rentals: { sheet: "عقارات للإيجار", keyCol: 1, fields: [{"h": "نوع العقار", "t": "enum", "req": 1, "opts": ["بيت كامل", "دور", "شقة", "ملحق", "محل", "أخرى"]}, {"h": "القطعة", "t": "number"}, {"h": "الإيجار الشهري (د.ك)", "t": "number"}, {"h": "عدد الغرف", "t": "number"}, {"h": "عدد الحمامات", "t": "number"}, {"h": "التفاصيل", "t": "long"}, {"h": "هاتف المعلن", "t": "phone", "req": 1}, {"h": "اسم المعلن", "t": "text"}, {"h": "رابط الموقع", "t": "url"}, {"h": "صورة العقار", "t": "url"}, {"h": "تاريخ الإضافة", "t": "date"}, {"h": "الحالة", "t": "enum", "opts": ["متاح", "تم التأجير"]}, {"h": "فيديو", "t": "url"}] },
+  offices: { sheet: "المكاتب العقارية", keyCol: 1, fields: [{"h": "اسم المكتب", "t": "text", "req": 1}, {"h": "المسؤول", "t": "text"}, {"h": "الهاتف", "t": "phone", "req": 1}, {"h": "الخدمات", "t": "list"}, {"h": "العنوان", "t": "text"}, {"h": "رابط الموقع", "t": "url"}, {"h": "حساب إنستغرام أو رابط", "t": "url"}, {"h": "ملاحظات", "t": "long"}, {"h": "صورة أو شعار", "t": "url"}, {"h": "فيديو", "t": "url"}] },
 };
 const ADMIN_SHEETS = ['المحذوفات', 'سجل العمليات', 'سجل الأخطاء', 'الروابط القديمة', 'نسخ الصور'];
 const MAX = { text: 200, long: 2000, url: 1000, phone: 40, date: 40, number: 20, enum: 80, list: 400 };
@@ -455,15 +455,27 @@ function addLegacyLinks(entries) {
 }
 
 // ---------- القراءة ----------
+// ---------- عمود «فيديو» في الإيجار والمكاتب العقارية (ديسمبر 2026) ----------
+// الحقل الجديد آخر الحقول. الورقة التي أُنشئت قبله فيها «المعرّف» مكانه، فتُقرأ قيمته فارغة ويُرفض الحفظ فيها
+// حتى يُشغَّل migrateVideo (نسخة احتياطية ثم إدراج العمود قبل «المعرّف»)، فلا يُكتب فيديو فوق المعرّف أبداً.
+const TAIL_FIELD = { rentals: 'فيديو', offices: 'فيديو' };
+function tailOk_(key, sh) {
+  if (!TAIL_FIELD[key]) return true;
+  sh = sh || sheetFor(key, false);
+  if (!sh || !sh.getLastColumn()) return true; // تُنشأ الورقة الجديدة بكل الحقول
+  const n = sectionOf(key).fields.length;
+  return String(sh.getRange(1, n).getValue()).trim() === TAIL_FIELD[key];
+}
 function readRows(key) {
   const sh = sheetFor(key, false);
   if (!sh || sh.getLastRow() < 2) return [];
-  const n = sectionOf(key).fields.length;
+  const n0 = sectionOf(key).fields.length, n = tailOk_(key, sh) ? n0 : n0 - 1;
   const c = idCol(sh, key, false);
   const m = metaCols(sh);
   const vals = sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(n, c, m ? m.ver : 0, 1)).getValues();
   return vals.map((r, i) => {
     const o = { row: i + 2, id: c ? String(r[c - 1]).trim() : '', v: r.slice(0, n).map(c2 => unneutralize(cellText(c2))) };
+    while (o.v.length < n0) o.v.push('');
     if (m) o.ver = verOf_(r[m.ver - 1]);
     return o;
   });
@@ -537,7 +549,10 @@ function runAction(req, ctx) {
   }
 
   if (a === 'upload') { const lock = LockService.getScriptLock(); lock.waitLock(15000); try { return upload(req); } finally { lock.releaseLock(); } }
+  if (a === 'vstart') return videoStart(req);
+  if (a === 'vchunk') return videoChunk(req);
   if (['append', 'update', 'delete', 'restore', 'apology'].indexOf(a) < 0) return { ok: false, error: 'bad' };
+  if ((a === 'append' || a === 'update') && !tailOk_(String(req.sheet || ''))) return { ok: false, error: 'migrate', reason: 'عمود «فيديو» لم يُضف بعد لهذه الورقة. شغّل migrateVideo في Apps Script ثم أعد المحاولة.' };
   if (prop('MAINTENANCE') === 'on') return { ok: false, error: 'maintenance', reason: 'يجري استرجاع نسخة احتياطية الآن. أعد المحاولة بعد دقائق.' };
 
   const lock = LockService.getScriptLock();
@@ -714,7 +729,7 @@ function writeAction(a, req, ctx) {
     const width = Math.max(sh.getLastColumn(), S.fields.length);
     const raw = sh.getRange(r, 1, 1, width).getValues()[0];
     const id = c ? String(raw[c - 1]).trim() : '';
-    const before = raw.slice(0, S.fields.length).map(x => unneutralize(cellText(x)));
+    const before = raw.slice(0, tailOk_(req.sheet, sh) ? S.fields.length : S.fields.length - 1).map(x => unneutralize(cellText(x))); // قبل migrateVideo: «المعرّف» ليس حقلاً
     const full = raw.map(x => unneutralize(cellText(x)));
     if (a === 'delete') {
       const tr = adminSheet('المحذوفات', TRASH_HEADERS);
@@ -762,8 +777,10 @@ function writeAction(a, req, ctx) {
     if (!sectionOf(key)) return { ok: false, error: 'section' };
     let row;
     try { row = JSON.parse(String(rec[5])); } catch (err) { return { ok: false, error: 'bad' }; }
-    row = row.slice(0, sectionOf(key).fields.length).map(String).map(x => neutralize(x, 'text'));
     const sh = sheetFor(key, true);
+    row = row.slice(0, tailOk_(key, sh) ? sectionOf(key).fields.length : sectionOf(key).fields.length - 1).map(String).map(x => neutralize(x, 'text'));
+    // سجل حُذف قبل migrateVideo: سطره المحفوظ فيه «المعرّف» مكان الفيديو. الفيديو رابط https دائماً، وغير ذلك يُترك فارغاً
+    if (TAIL_FIELD[key] && row.length === sectionOf(key).fields.length && !/^https:\/\//i.test(row[row.length - 1])) row[row.length - 1] = '';
     ensureIds(key);
     const c = idCol(sh, key, true);
     let id = String(rec[6] || '').trim();
@@ -931,6 +948,61 @@ function upload(req) {
   const f = mediaFolder_(true).createFile(Utilities.newBlob(bytes.map(x => x > 127 ? x - 256 : x), req.type, name));
   return { ok: true, url: 'https://drive.google.com/file/d/' + f.getId() + '/view' };
 }
+// ---------- رفع الفيديو على أجزاء (حتى 150 ميغابايت) ----------
+// المتصفح يرسل الفيديو قطعاً من 4 ميغابايت عبر البوابة، وهنا تُضاف كل قطعة إلى جلسة رفع في Google Drive.
+// رابط الجلسة لا يغادر الخادم. الملف يُنشأ خاصاً في «معلّق» مثل الصور، ويُنشر عند حفظ سجله، ويُحذف إن لم يُحفظ.
+const VIDEO_TYPES = { 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
+const VIDEO_MAX = 150 * 1024 * 1024, VIDEO_CHUNK = 4 * 1024 * 1024;
+const vupKey_ = up => 'vup:' + String(up || '').replace(/[^\w]/g, '').slice(0, 40);
+function videoStart(req) {
+  const type = String(req.type || ''), ext = VIDEO_TYPES[type];
+  if (!ext) return { ok: false, error: 'filetype' };
+  const size = Number(req.size);
+  if (!(size > 0) || size > VIDEO_MAX || Math.floor(size) !== size) return { ok: false, error: 'filesize' };
+  const name = 'wafra-' + Utilities.formatDate(new Date(), TZ, 'yyyyMMdd') + '-' + Utilities.getUuid().slice(0, 8) + '.' + ext;
+  let r;
+  try {
+    r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable', {
+      method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+      payload: JSON.stringify({ name: name, mimeType: type, parents: [mediaFolder_(true).getId()] }),
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': type, 'X-Upload-Content-Length': String(size) }
+    });
+  } catch (e) { logError('videoStart', e); return { ok: false, error: 'upload' }; }
+  const h = r.getHeaders() || {}, loc = h.Location || h.location;
+  if (r.getResponseCode() !== 200 || !loc) { logError('videoStart', 'HTTP ' + r.getResponseCode()); return { ok: false, error: 'upload' }; }
+  const up = Utilities.getUuid().replace(/-/g, '');
+  CacheService.getScriptCache().put(vupKey_(up), JSON.stringify({ url: loc, size: size, type: type, got: 0 }), 21600);
+  return { ok: true, up: up, chunk: VIDEO_CHUNK };
+}
+function videoChunk(req) {
+  const C = CacheService.getScriptCache(), key = vupKey_(req.up), raw = C.get(key);
+  if (!raw) return { ok: false, error: 'expired' };
+  const st = JSON.parse(raw), off = Number(req.offset);
+  if (off !== st.got) return { ok: false, error: 'offset', got: st.got }; // قطعة أعيد إرسالها بعد ضياع ردّها: يكمل المتصفح من got
+  if (typeof req.data !== 'string' || req.data.length > Math.ceil(VIDEO_CHUNK * 4 / 3) + 8) return { ok: false, error: 'filesize' };
+  let bytes;
+  try { bytes = Utilities.base64Decode(req.data); } catch (e) { return { ok: false, error: 'filecorrupt' }; }
+  const end = off + bytes.length;
+  if (!bytes.length || end > st.size || (end < st.size && bytes.length % (256 * 1024))) return { ok: false, error: 'filesize' };
+  if (off === 0 && ascii(bytes.slice(0, 12).map(x => x & 0xff), 4, 4) !== 'ftyp') { C.remove(key); return { ok: false, error: 'filecorrupt' }; }
+  let r;
+  try {
+    r = UrlFetchApp.fetch(st.url, { method: 'put', contentType: st.type, payload: bytes, muteHttpExceptions: true,
+      headers: { 'Content-Range': 'bytes ' + off + '-' + (end - 1) + '/' + st.size } });
+  } catch (e) { logError('videoChunk', e); return { ok: false, error: 'upload' }; }
+  const code = r.getResponseCode();
+  if (code === 308) { st.got = end; C.put(key, JSON.stringify(st), 21600); return { ok: true, got: end }; }
+  if (code === 200 || code === 201) {
+    let j = {};
+    try { j = JSON.parse(r.getContentText()); } catch (e) {}
+    C.remove(key);
+    if (!j.id) { logError('videoChunk', 'لا معرّف للملف'); return { ok: false, error: 'upload' }; }
+    return { ok: true, done: true, url: 'https://drive.google.com/file/d/' + j.id + '/view' };
+  }
+  logError('videoChunk', 'HTTP ' + code);
+  return { ok: false, error: 'upload' };
+}
+
 // ---------- دورة حياة الصور والفيديوهات ----------
 // المشاركة العامة (أي شخص معه الرابط) تُمنح وتُسحب فقط لملفات داخل مجلد «صور دواوين الوفرة» يملكها حساب المشروع.
 // أي ملف Drive آخر يظهر رابطه في حقل نصي لا يُلمس. كل فشل يُسجَّل في «سجل الأخطاء» ويُعاد في نتيجة الحفظ.
@@ -1463,6 +1535,37 @@ function verifyIds() {
 // ---------- نقل البيانات (المرحلة السادسة): الإصدار وتاريخ الإنشاء والتعديل ----------
 // migrateMetaDryRun: يعدّ فقط. migrateMeta: يضيف الأعمدة الثلاثة بعد «المعرّف» في كل ورقة قسم، ويضع الإصدار 1 لكل سجل.
 // تاريخ إنشاء السجلات القديمة غير معروف فيبقى فارغاً (لا يُخترع). لا يغيّر أي عمود آخر. تشغيله مرة ثانية لا يغيّر شيئاً.
+// يضيف عمود «فيديو» إلى «عقارات للإيجار» و«المكاتب العقارية» قبل «المعرّف»، بعد نسخة احتياطية كاملة.
+// المعاينة migrateVideoDryRun لا تغيّر شيئاً. تشغيله مرة ثانية لا يكرر العمود.
+function migrateVideoDryRun() { return migrateVideo_(true); }
+function migrateVideo() { return migrateVideo_(false); }
+function migrateVideo_(dry) {
+  const todo = Object.keys(TAIL_FIELD).filter(k => { const sh = sheetFor(k, false); return sh && sh.getLastColumn() && !tailOk_(k, sh); });
+  if (!dry && todo.length) dailyBackup(); // نسخة كاملة (الجدول والصور) قبل أي تغيير في البنية
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const lines = [];
+    Object.keys(TAIL_FIELD).forEach(k => {
+      const sh = sheetFor(k, false), name = nameFor(k) || k;
+      if (!sh || !sh.getLastColumn()) { lines.push(name + ': لا توجد ورقة بعد، وتُنشأ بالعمود عند أول إضافة'); return; }
+      if (tailOk_(k, sh)) { lines.push(name + ': عمود «فيديو» موجود'); return; }
+      const n = sectionOf(k).fields.length, prev = sectionOf(k).fields[n - 2].h;
+      if (String(sh.getRange(1, n - 1).getValue()).trim() !== prev) { lines.push(name + ': ✗ الأعمدة ليست بالترتيب المتوقع («' + prev + '» ليس العمود ' + (n - 1) + ')، لم يتغير شيء'); return; }
+      const rows = Math.max(sh.getLastRow() - 1, 0), here = String(sh.getRange(1, n).getValue()).trim();
+      const empty = !here && (!rows || sh.getRange(2, n, rows, 1).getValues().every(x => String(x[0]).trim() === ''));
+      if (!here && !empty) { lines.push(name + ': ✗ العمود ' + n + ' بلا عنوان وفيه قيم، لم يتغير شيء'); return; }
+      lines.push(name + ': ' + (empty ? (dry ? 'سيُسمّى' : 'سُمّي') + ' العمود ' + n + ' الفارغ «فيديو»' : (dry ? 'سيُدرج' : 'أُدرج') + ' عمود «فيديو» قبل «' + here + '»') + ' (' + rows + ' سجل، القيم لا تتغير)');
+      if (dry) return;
+      if (!empty) sh.insertColumnBefore(n);
+      sh.getRange(1, n).setValue(TAIL_FIELD[k]).setFontWeight('bold').setFontColor('#ffffff').setBackground('#1E5A4C');
+    });
+    console.log((dry ? 'معاينة فقط، لم يتغير شيء:\n' : 'تم:\n') + lines.join('\n'));
+    if (!dry && todo.length) bumpPublicRev_();
+    return { ok: true, lines: lines };
+  } finally { lock.releaseLock(); }
+}
+
 function migrateMetaDryRun() { return migrateMeta_(true); }
 function migrateMeta() { return migrateMeta_(false); }
 function migrateMeta_(dry) {
