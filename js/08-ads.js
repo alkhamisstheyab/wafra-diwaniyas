@@ -30,8 +30,10 @@ async function videoFrom(fileInput,urlValue){const f=fileInput&&fileInput.files&
   const r=await api({action:"upload",data,type:"video/mp4"});return r.url}
 function adText(a){const L=["📢 "+a.title];if(a.org)L.push("الجهة: "+a.org);if(!a.perm)L.push("📅 "+adWhen(a).replace(/ · .*/,""));
   if(a.time)L.push("🕒 "+a.time);if(a.place)L.push("📍 "+a.place);if(a.details)L.push("",a.details,"");
-  if(a.phone)L.push("للتواصل: "+a.phone);if(safeUrl(a.link))L.push(a.link);if(safeUrl(a.video))L.push("🎬 الفيديو: "+a.video);if(safeUrl(a.mapUrl))L.push("الموقع: "+a.mapUrl);
-  L.push("","📲 التفاصيل في تطبيق دواوين الوفرة:",adLink(a));return L.join("\n")}
+  if(a.phone)L.push("للتواصل: "+a.phone);
+  /* WhatsApp shows a preview of the first link only: the app's link (with the ad's photo) comes first, then the others */
+  L.push("","📲 التفاصيل في تطبيق دواوين الوفرة:",adLink(a));
+  if(safeUrl(a.link))L.push(a.link);if(safeUrl(a.video))L.push("🎬 الفيديو: "+a.video);if(safeUrl(a.mapUrl))L.push("📍 الموقع: "+a.mapUrl);return L.join("\n")}
 function adCard(a){const st=evStatus(a);const facts=el("dl",{class:"facts"});const add=(k,v,cls)=>{if(!v)return;facts.append(el("dt",{text:k}),el("dd",cls?{class:cls,text:v}:{text:v}))};
   add("الوقت",a.time);add("المكان",a.place);add("التواصل",a.phone,"mono");
   return el("article",{class:"dcard",id:"ad-"+(a._id||adKey(a)),"data-k":"ad-"+adKey(a)},photoEl(a.photo,a.title),videoEl(a.video),

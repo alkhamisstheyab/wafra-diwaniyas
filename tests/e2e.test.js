@@ -992,3 +992,19 @@ test('v1.1 colours: body text, labels and buttons keep at least 4.5:1 contrast i
     await browser.close();
   }
 });
+
+test('WhatsApp shares: the first link is the app\'s own link (its preview shows the ad or occasion photo), the map comes after', async () => {
+  const G = makeServer();
+  G.sheets['الإعلانات'].d[1][9] = 'https://maps.app.goo.gl/abc123';
+  G.sheets['المناسبات'].d[1][11] = 'https://maps.app.goo.gl/def456';
+  const { browser, page } = await newPage(G);
+  await open(page, '#ads');
+  const texts = await page.evaluate(() => [adText(state.ads[0]), announce(state.events.find(e => e.person === 'محمد سالم'), 'full')]);
+  for (const t of texts) {
+    const links = t.match(/https:\/\/\S+/g);
+    assert.ok(links.length >= 2, t);
+    assert.match(links[0], /^https:\/\/wafra-diwaniyas\.pages\.dev\/[ae]\//, 'first link: ' + links[0]);
+    assert.ok(links.some(l => l.includes('maps.app.goo.gl')), 'the map link is still there');
+  }
+  await browser.close();
+});
